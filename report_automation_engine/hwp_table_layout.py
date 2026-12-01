@@ -7,11 +7,13 @@ import unicodedata
 try:
     from .report_table_matrix import resolve_table_metadata
     from .hwp_style_config import margin_units, style_name_for_cell_role
-    from .hwp_table_output import is_count_header
+    from .hwp_table_output import is_count_header, metadata_text
+    from .hwp_style_config import DEFAULT_METADATA_PATTERN
 except ImportError:
     from report_table_matrix import resolve_table_metadata
     from hwp_style_config import margin_units, style_name_for_cell_role
-    from hwp_table_output import is_count_header
+    from hwp_table_output import is_count_header, metadata_text
+    from hwp_style_config import DEFAULT_METADATA_PATTERN
 
 # Sample-count columns are sized to their text with no side margins; this small slack
 # absorbs the difference between the width estimate and Hancom's glyph widths.
@@ -142,10 +144,12 @@ def prepare_report_table(table, header_merge_policy="base_only"):
     metadata = resolve_table_metadata(table)
     result.update(metadata)
     cols = len(matrix[0])
+    note_text = metadata_text(table.get("metadata_pattern") or DEFAULT_METADATA_PATTERN,
+                              metadata["base_label"], metadata["unit"], table.get("sample_count"))
     note = []
     for col in range(1, cols + 1):
         note.append({"row": 1, "col": col, "rowspan": 1, "colspan": cols if col == 1 else 1,
-                     "role": "metadata" if col == 1 else "blank", "display_text": f"[BASE : {metadata['base_label']} | 단위 : {metadata['unit']}]" if col == 1 else "",
+                     "role": "metadata" if col == 1 else "blank", "display_text": note_text if col == 1 else "",
                      "raw_value": None, "covered_by": "" if col == 1 else "RA_METADATA", "source_cell": "", "is_numeric": False})
     for row in matrix:
         for cell in row:
@@ -194,29 +198,44 @@ def analyze_table_columns(table, font_size_pt, style_config=None, layout=None):
     prefix = max((col + 1 for row in matrix for col, cell in enumerate(row) if cell.get("role") in {"stub", "banner_vertical"} and not cell.get("covered_by")), default=0)
     while prefix < count and any(row[prefix].get("role") == "base" for row in matrix):
         prefix += 1
+    # A sample-count column right after the labels repeats with them, so every fragment of a
+    # split table shows its n.
+    while 0 < prefix < count and prefix in tight:
+        prefix += 1
 
-    widths = []
+    value_min = (style_config or {}).get("table_output", {}).get("value_min_units", 5)
+    widths, desired = [], []
     for col in range(count):
         body = [cell for row in matrix[header_rows:] if not (cell := row[col]).get("covered_by")]
         labels = [cell for row in matrix[:header_rows] if not (cell := row[col]).get("covered_by") and int(cell.get("colspan") or 1) == 1]
         text_width = max((_text_units(cell.get("display_text", "")) for cell in body), default=0)
         if col in tight:
-            label_width = max((_text_units(cell.get("display_text", "")) for cell in labels), default=0)
+            # A label like "사례수 (개)" may wrap at its spaces; only its longest word must fit.
+            label_width = max((_text_units(word) for cell in labels for word in str(cell.get("display_text", "")).split()), default=0)
             widths.append(math.ceil(max(text_width, label_width) * font_size_pt * 100) + TIGHT_COLUMN_SLACK)
+            desired.append(widths[-1])
             continue
+        label_units = max((_text_units(cell.get("display_text", "")) for cell in labels), default=0)
         if any(cell.get("role") in {"stub", "banner_vertical"} for cell in body):
-            units = max(4, min(text_width, 4 if col == 0 and prefix > 1 else 9))
+            # Short group labels ("주 사업분야", up to 6 characters) stay on one line; longer ones may wrap
+            # between words, so their longest word must fit. 0.3 leaves slack for bold glyphs.
+            word = max((_text_units(w) for cell in body for w in str(cell.get("display_text", "")).split()), default=0)
+            units = max(4, min(word + 0.3, 9), min(text_width + 0.3, 6 if col == 0 and prefix > 1 else 9))
+            wanted = max(units, min(text_width, 9))
         else:
-            units = max(4, text_width, min(5, max((_text_units(cell.get("display_text", "")) for cell in labels), default=0)))
+            units = max(min(4, value_min), text_width, min(value_min, label_units))
+            # Room to spare goes first to header labels that would otherwise wrap (cap: 8 characters).
+            wanted = max(units, min(label_units, 8))
         padding = max((horizontal_margin(row[col], index, col) for index, row in enumerate(matrix)
                        if not row[col].get("covered_by") and int(row[col].get("colspan") or 1) == 1), default=0)
         widths.append(math.ceil(units * font_size_pt * 100 + max(600, padding)))
+        desired.append(math.ceil(wanted * font_size_pt * 100 + max(600, padding)))
     fixed_columns = set()
     for col, mm in (layout.get("column_widths_mm") or {}).items():
         col = int(col)
         if not 1 <= col <= count:
             raise ValueError(f"열 폭 보정의 {col}열이 표 범위(1~{count}열)를 벗어납니다.")
-        widths[col - 1] = margin_units(mm)
+        widths[col - 1] = desired[col - 1] = margin_units(mm)
         fixed_columns.add(col - 1)
 
     forbidden, preferred = set(), set()
@@ -236,7 +255,7 @@ def analyze_table_columns(table, font_size_pt, style_config=None, layout=None):
                 elif col >= prefix:
                     preferred.add(col + span)
 
-    return {"count": count, "header_rows": header_rows, "prefix": prefix, "widths": widths,
+    return {"count": count, "header_rows": header_rows, "prefix": prefix, "widths": widths, "desired": desired,
             "fixed_columns": fixed_columns, "forbidden": forbidden, "preferred": preferred,
             "body_merges": body_merges, "horizontal_margin": horizontal_margin, "matrix": matrix,
             "tight_columns": tight}
@@ -262,6 +281,7 @@ def plan_table_parts(table, body_width, font_size_pt, style_config=None, layout=
     analysis = analyze_table_columns(table, font_size_pt, style_config, layout)
     matrix, count, header_rows, prefix = analysis["matrix"], analysis["count"], analysis["header_rows"], analysis["prefix"]
     widths, fixed_columns, tight = analysis["widths"], analysis["fixed_columns"], analysis["tight_columns"]
+    desired = analysis["desired"]
     forbidden, preferred, body_merges = analysis["forbidden"], analysis["preferred"], analysis["body_merges"]
     horizontal_margin = analysis["horizontal_margin"]
     # A small clearance avoids clipboard pixel rounding and outer border clipping.
@@ -329,17 +349,14 @@ def plan_table_parts(table, body_width, font_size_pt, style_config=None, layout=
         fixed_total = sum(minimum[i] for i in range(len(columns)) if i not in flexible)
         if fixed_total > budget:
             raise ValueError("고정한 열 폭의 합이 본문 폭을 넘습니다.")
-        if flexible and len(flexible) < len(columns):
-            # User-fixed columns keep their width; the rest share what remains.
-            allocated = list(minimum)
-            remaining = budget - fixed_total
-            flexible_total = sum(minimum[i] for i in flexible)
-            for i in flexible:
-                allocated[i] = int(minimum[i] * remaining / flexible_total)
-            allocated[flexible[-1]] += budget - sum(allocated)
-        else:
-            allocated = [int(value * budget / sum(minimum)) for value in minimum]
-            allocated[-1] += budget - sum(allocated)
+        if not flexible or len(flexible) == len(columns):
+            flexible = list(range(len(columns)))
+            fixed_total = 0
+        # Fixed (user) and sample-count columns keep their width; the rest share what remains,
+        # first up to each column's preferred width (unwrapped header label), then pro rata.
+        allocated = list(minimum)
+        _share_width(allocated, [desired[col] for col in columns], flexible, budget - fixed_total,
+                     grow=[i for i in flexible if columns[i] >= prefix])
         for row_index, row in enumerate(part["matrix"]):
             for col_index, cell in enumerate(row):
                 if not cell.get("covered_by") and horizontal_margin(cell, row_index, columns[col_index]) >= sum(allocated[col_index:col_index + cell["colspan"]]):
@@ -351,6 +368,31 @@ def plan_table_parts(table, body_width, font_size_pt, style_config=None, layout=
                     layout_warnings=split_warnings if index == 1 else [])
         parts.append(part)
     return parts
+
+
+def _share_width(allocated, wanted, flexible, remaining, grow=None):
+    """Grow ``allocated[i]`` (i in flexible) from its minimum to fill ``remaining`` exactly.
+
+    Columns first get their preferred width; any surplus goes to ``grow`` (value columns), so
+    label columns do not widen beyond what their text needs.
+    """
+    minimum = sum(allocated[i] for i in flexible)
+    target = sum(max(allocated[i], wanted[i]) for i in flexible)
+    grow = [i for i in (grow or ()) if i in flexible] or list(flexible)
+    if target <= remaining:
+        for i in flexible:
+            allocated[i] = max(allocated[i], wanted[i])
+        surplus = remaining - target
+        for i in grow:
+            allocated[i] += surplus // len(grow)
+        allocated[grow[-1]] += remaining - sum(allocated[i] for i in flexible)
+        return
+    need = {i: max(allocated[i], wanted[i]) - allocated[i] for i in flexible}
+    spare = remaining - minimum
+    total_need = sum(need.values())
+    for i in flexible:
+        allocated[i] += int(spare * need[i] / total_need) if total_need else int(spare / len(flexible))
+    allocated[flexible[-1]] += remaining - sum(allocated[i] for i in flexible)
 
 
 def _project_columns(table, columns):

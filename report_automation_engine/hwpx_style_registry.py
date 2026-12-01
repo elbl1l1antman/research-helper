@@ -109,6 +109,8 @@ def _property_for_style(
 
 def _apply_char_style(char_pr: ET.Element, settings: Dict[str, Any], font_ids: Dict[str, int]) -> None:
     char_pr.attrib["height"] = str(round(settings["font_size_pt"] * 100))
+    if settings.get("text_color"):
+        char_pr.attrib["textColor"] = "#" + str(settings["text_color"]).lstrip("#").upper()
     font_ref = _child(char_pr, "fontRef")
     if font_ref is None:
         font_ref = ET.Element(_tag("fontRef"))
@@ -159,6 +161,16 @@ def _apply_para_style(para_pr: ET.Element, settings: Dict[str, Any], bullet_id: 
             if field is None:
                 field = ET.SubElement(margin, f"{{{HC}}}{name}")
             field.attrib.update({"value": _hwpunit(value), "unit": "HWPUNIT"})
+
+    if "keep_words" in settings:
+        # Korean line breaks per word (어절) instead of per character, e.g. "주 사업/분야" not "주 사업분/야".
+        breaks = [node for node in para_pr.iter() if _local_name(node.tag) == "breakSetting"]
+        if not breaks:
+            breaks = [ET.SubElement(para_pr, _tag("breakSetting"), {
+                "breakLatinWord": "KEEP_WORD", "widowOrphan": "0", "keepWithNext": "0", "keepLines": "0",
+                "pageBreakBefore": "0", "lineWrap": "BREAK"})]
+        for node in breaks:
+            node.attrib["breakNonLatinWord"] = "KEEP_WORD" if settings["keep_words"] else "BREAK_WORD"
 
     line_spacings = [node for node in para_pr.iter() if _local_name(node.tag) == "lineSpacing"]
     if not line_spacings:

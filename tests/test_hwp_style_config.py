@@ -13,12 +13,40 @@ from report_automation_engine.hwp_style_config import (
     DEFAULT_HWP_STYLE_CONFIG,
     REQUIRED_STYLE_NAMES,
     load_hwp_style_config,
+    style_name_for_cell,
     style_name_for_cell_role,
     validate_hwp_style_config,
 )
 
 
 class HwpStyleConfigTests(unittest.TestCase):
+    def test_text_color_is_optional_and_normalized(self):
+        config = copy.deepcopy(DEFAULT_HWP_STYLE_CONFIG)
+        config["paragraph_styles"]["표배너"]["text_color"] = "ffffff"
+        self.assertEqual(validate_hwp_style_config(config)["paragraph_styles"]["표배너"]["text_color"], "FFFFFF")
+        config["paragraph_styles"]["표배너"]["text_color"] = "white"
+        with self.assertRaisesRegex(ValueError, "표배너.text_color"):
+            validate_hwp_style_config(config)
+
+    def test_total_row_uses_total_style_only_when_configured(self):
+        matrix = [
+            [{"role": "banner_vertical", "display_text": "■ 전체", "covered_by": ""}, {"role": "blank", "covered_by": "A4"},
+             {"role": "value", "display_text": "(820)", "covered_by": ""}],
+            [{"role": "banner_vertical", "display_text": "주 사업분야", "covered_by": ""},
+             {"role": "stub", "display_text": "전체 매출", "covered_by": ""}, {"role": "value", "display_text": "1", "covered_by": ""}],
+        ]
+        table = {"matrix": matrix}
+        config = copy.deepcopy(DEFAULT_HWP_STYLE_CONFIG)
+        self.assertEqual(style_name_for_cell(table, 0, "value", config), "표숫자")
+        config["paragraph_styles"]["표전체"] = dict(config["paragraph_styles"]["표숫자"], bold=True)
+        config["table_cell_styles"]["표전체"] = dict(config["table_cell_styles"]["표숫자"], fill_color="FBF1F5")
+        config = validate_hwp_style_config(config)
+        self.assertEqual(style_name_for_cell(table, 0, "value", config), "표전체")
+        self.assertEqual(style_name_for_cell(table, 0, "banner_vertical", config), "표전체")
+        self.assertEqual(style_name_for_cell(table, 1, "value", config), "표숫자")
+        self.assertEqual(style_name_for_cell(table, 1, "stub", config), "표보기")
+        self.assertEqual(style_name_for_cell(table, 0, "banner_horizontal", config), "표배너")
+
     def test_imported_lines_and_margins_are_validated(self):
         config = copy.deepcopy(DEFAULT_HWP_STYLE_CONFIG)
         config["table_border"]["edges"] = {"header_bottom": {"type": "double_slim", "width_mm": 0.4, "color": "1f4e79"}}

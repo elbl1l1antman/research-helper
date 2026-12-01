@@ -1,0 +1,260 @@
+"""Rewrite package narratives in the survey-report style of the 2025 3D printing report.
+
+The 2025 report describes each result table in three kinds of bullets:
+
+1. the overall ranking: "3D프린팅 활용기업(827개)을 대상으로 주로 활용하는 소재를 조사한 결과,
+   '플라스틱'이 92.4%로 가장 높게 나타났으며, 다음으로 '금속'(9.2%), ... 순으로 나타남"
+2. per banner group: "주 사업분야별로 살펴보면, '금속' 응답이 '우주/항공'(18.5%)과 '국방/방산'(17.2%)에서
+   타 분야 대비 높게 나타남"
+3. an interpretation paragraph written by the analyst (not generated here).
+
+Only percentage tables are rewritten; narratives a user edited ("사용자 수정문") are kept.
+Every number in a generated sentence is a display value of the table itself.
+
+Usage: python -m report_automation_engine.survey_narrative <package.json> --output <out.json>
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    from .report_package import split_narrative_blocks
+except ImportError:
+    from report_package import split_narrative_blocks
+
+DEFAULT_OPTIONS = {
+    "population": "3D프린팅 활용기업",  # wording for BASE "전체"
+    "count_unit": "개",
+    "min_group_n": 10,      # rows with fewer cases are not cited in group sentences
+    "min_gap_pp": 10.0,     # a row is "높게" when it beats the total by at least this many %p
+    "max_ranked": 3,        # options listed after the top one
+    "max_group_rows": 3,    # rows cited per group sentence
+}
+NARRATIVE_SOURCE = "실태조사 서식 분석문"
+NON_OPTION_LABELS = {"사례수", "계", "합계", "소계", "평균", "전체", "%", "N", "n", "명"}
+NOT_RANKED = {"무응답", "모름", "잘모름", "모르겠음", "모름/무응답", "dk/na", "dk", "na", "응답거절", "해당없음", "없음"}
+NOT_CITED_ROWS = {"기타"}
+_TRAILING_NOTE = re.compile(r"\s*\((중복응답|복수응답|단수응답|1순위|1\+2순위|1~3순위|\d+순위[^)]*)\)\s*$")
+
+
+def has_batchim(text: str) -> bool:
+    cleaned = str(text).rstrip("'\"”’)]} ")
+    if not cleaned:
+        return False
+    char = cleaned[-1]
+    if "가" <= char <= "힣":
+        return (ord(char) - 0xAC00) % 28 != 0
+    if char.isdigit():
+        return char in "013678"
+    if char.isascii() and char.isalpha():
+        return char.lower() in "lmnr"
+    return False
+
+
+def josa(word: str, with_batchim: str, without_batchim: str) -> str:
+    return with_batchim if has_batchim(word) else without_batchim
+
+
+def q(label: str) -> str:
+    return f"'{label}'"
+
+
+def _number(text: Any) -> Optional[float]:
+    try:
+        return float(str(text).replace(",", "").replace("%", "").strip())
+    except ValueError:
+        return None
+
+
+def read_survey_table(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Return options, the total row and banner groups of a cross table, or None."""
+    matrix = table.get("matrix") or []
+    header_rows = next((i for i, row in enumerate(matrix) if any(c.get("role") == "value" for c in row)), 0)
+    if not header_rows:
+        return None
+    labels = []
+    for col in range(len(matrix[0])):
+        text = ""
+        for row in matrix[:header_rows]:
+            cell = row[col]
+            if not cell.get("covered_by") and str(cell.get("display_text") or "").strip():
+                text = str(cell["display_text"]).strip()
+        labels.append(text)
+    count_col = next((i for i, label in enumerate(labels) if label.replace(" ", "").startswith("사례수")), None)
+    total, groups, group = None, [], None
+    for row in matrix[header_rows:]:
+        head = [c for c in row if c.get("role") in {"banner_vertical", "stub"} and not c.get("covered_by")]
+        values = {i: c.get("display_text") for i, c in enumerate(row) if c.get("role") == "value"}
+        if not values:
+            continue
+        stub = next((c for c in head if c.get("role") == "stub"), None)
+        banner = next((c for c in head if c.get("role") == "banner_vertical"), None)
+        if banner is not None:
+            group = str(banner.get("display_text") or "").strip()
+        label = str((stub or banner or {}).get("display_text") or "").strip()
+        n = _number(values.get(count_col)) if count_col is not None else None
+        entry = {"label": label, "n": n, "values": values}
+        if stub is None and label == "전체":
+            total = entry
+        elif stub is not None and group:
+            if not groups or groups[-1]["name"] != group:
+                groups.append({"name": group, "rows": []})
+            groups[-1]["rows"].append(entry)
+    if total is None:
+        return None
+    options = [(i, label) for i, label in enumerate(labels)
+               if i in total["values"] and i != count_col and label and label.replace(" ", "") not in NON_OPTION_LABELS]
+    if not options:
+        return None
+    return {"options": options, "total": total, "groups": groups}
+
+
+def not_ranked(label: str) -> bool:
+    return label.replace(" ", "").lower() in NOT_RANKED
+
+
+def subject_text(title: str) -> str:
+    """Table title as the object of "조사한 결과": no answer-type note, no leading base note."""
+    text = _TRAILING_NOTE.sub("", str(title or "")).strip()
+    text = re.sub(r"^\([^)]*\)\s*", "", text)
+    return re.sub(r"\s+-\s+", " ", text).strip()
+
+
+def rank_basis(title: str) -> str:
+    match = re.search(r"\((1\+2|1~3|1)순위\)", str(title or ""))
+    if not match:
+        return ""
+    return {"1": "1순위 기준으로 ", "1+2": "1순위와 2순위 응답을 합친 기준으로 ",
+            "1~3": "1순위부터 3순위 응답을 합친 기준으로 "}[match.group(1)]
+
+
+def target_text(base_label: str, n: Optional[float], options: Dict[str, Any]) -> str:
+    """Who was asked, e.g. "도입형·혼합형 기업(771개)을" (the particle follows the name, not the count)."""
+    count = f"({int(n):,}{options['count_unit']})" if n else ""
+    name = _target_name(base_label, options)
+    return f"{name}{count}{josa(name, '을', '를')}"
+
+
+def _target_name(base_label: str, options: Dict[str, Any]) -> str:
+    base = str(base_label or "").replace("BASE:", "").strip()
+    if base in {"", "전체"}:
+        return options["population"]
+    cleaned = re.sub(r"^[A-Z]\d[\w\-]*\)?\s*", "", base)
+    circled = re.findall(r"[①-⑳]\s*([^①-⑳]+?)(?=\s*(?:or|,|및|[①-⑳]|$))", cleaned)
+    if circled and len(circled) > 1:
+        cleaned = "·".join(part.strip() for part in circled) + " 기업"
+    elif circled:
+        cleaned = circled[0].strip()
+        cleaned = cleaned if cleaned.endswith(("응답자", "기업")) else f"{cleaned} 기업"
+    if not cleaned or re.search(r"[A-Za-z_<>=]|\d\)", cleaned):
+        cleaned = "해당 응답 기업"
+    return cleaned
+
+
+def ranking_sentence(survey: Dict[str, Any], title: str, base_label: str, options: Dict[str, Any]) -> str:
+    total = survey["total"]
+    items = [(label, total["values"][i]) for i, label in survey["options"]]
+    numeric = [(label, text, _number(text)) for label, text in items if _number(text) is not None]
+    target = target_text(base_label, total["n"], options)
+    subject = subject_text(title)
+    lead = f"{target} 대상으로 {subject}{josa(subject, '을', '를')} 조사한 결과, {rank_basis(title)}"
+    if len(numeric) == 2:
+        (a, at, _), (b, bt, _) = numeric
+        return f"{lead}{q(a)}{josa(a, '이', '가')} {at}%, {q(b)}{josa(b, '이', '가')} {bt}%로 나타남"
+    ranked = sorted((item for item in numeric if not not_ranked(item[0])), key=lambda item: -item[2])
+    if not ranked:
+        return ""
+    top, rest = ranked[0], [item for item in ranked[1:] if item[2] > 0]
+    sentence = f"{lead}{q(top[0])}{josa(top[0], '이', '가')} {top[1]}%로 가장 높게 나타남"
+    if rest:
+        listed = rest[:options["max_ranked"]]
+        tail = "등의 순으로" if len(rest) > len(listed) else "순으로"
+        sentence = sentence[:-len("나타남")] + "나타났으며, 다음으로 " + ", ".join(
+            f"{q(label)}({text}%)" for label, text, _ in listed) + f" {tail} 나타남"
+    return sentence
+
+
+def group_sentence(group: Dict[str, Any], survey: Dict[str, Any], options: Dict[str, Any]) -> str:
+    """Cite the option whose best row beats the total by the widest margin."""
+    total = survey["total"]["values"]
+    rows = [row for row in group["rows"] if row["label"] not in NOT_CITED_ROWS
+            and (row["n"] is None or row["n"] >= options["min_group_n"])]
+    if len(group["rows"]) < 2 or not rows:
+        return ""
+    best: Tuple[float, int, str] | None = None
+    for col, label in survey["options"]:
+        base = _number(total.get(col))
+        if base is None or not_ranked(label) or label == "기타":
+            continue
+        for row in rows:
+            value = _number(row["values"].get(col))
+            if value is not None and (best is None or value - base > best[0]):
+                best = (value - base, col, label)
+    if best is None or best[0] < options["min_gap_pp"]:
+        return ""
+    _, col, option = best
+    base = _number(total[col])
+    cited = sorted((row for row in rows if (_number(row["values"].get(col)) or 0) - base >= options["min_gap_pp"]),
+                   key=lambda row: -_number(row["values"][col]))[:options["max_group_rows"]]
+    parts = [f"{q(row['label'])}({row['values'][col]}%)" for row in cited]
+    if len(parts) == 2:
+        where = f"{parts[0]}{josa(cited[0]['label'], '과', '와')} {parts[1]}"
+    else:
+        where = ", ".join(parts)
+    name = group["name"]
+    other = "타 분야" if name.endswith("분야") else "타 유형" if name.endswith(("기술", "유형", "방법")) else "다른 집단"
+    return f"{name}별로 살펴보면, {q(option)} 응답이 {where}에서 {other} 대비 높게 나타남"
+
+
+def build_narrative(table: Dict[str, Any], options: Dict[str, Any] | None = None) -> str:
+    options = {**DEFAULT_OPTIONS, **(options or {})}
+    if str(table.get("unit") or "").strip() != "%":
+        return ""
+    survey = read_survey_table(table)
+    if survey is None:
+        return ""
+    lines = [ranking_sentence(survey, table.get("title", ""), table.get("base_label", ""), options)]
+    lines += [group_sentence(group, survey, options) for group in survey["groups"]]
+    return "\n".join(line for line in lines if line)
+
+
+def apply_survey_narratives(package: Dict[str, Any], options: Dict[str, Any] | None = None) -> Dict[str, int]:
+    tables = {table["table_key"]: table for table in package.get("tables", [])}
+    counts = {"rewritten": 0, "kept_user_text": 0, "skipped": 0}
+    for section in package.get("sections", []):
+        if section.get("narrative_source") == "사용자 수정문":
+            counts["kept_user_text"] += 1
+            continue
+        table = tables.get(section.get("table_key"))
+        narrative = build_narrative(table, options) if table else ""
+        if not narrative:
+            counts["skipped"] += 1
+            continue
+        section.update(narrative_final=narrative, narrative_blocks=split_narrative_blocks(narrative),
+                       narrative_source=NARRATIVE_SOURCE, summary=narrative)
+        counts["rewritten"] += 1
+    return counts
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("package")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--population", default=DEFAULT_OPTIONS["population"])
+    parser.add_argument("--min-group-n", type=int, default=DEFAULT_OPTIONS["min_group_n"])
+    parser.add_argument("--min-gap-pp", type=float, default=DEFAULT_OPTIONS["min_gap_pp"])
+    args = parser.parse_args()
+    package = json.loads(Path(args.package).read_text(encoding="utf-8"))
+    counts = apply_survey_narratives(package, {"population": args.population, "min_group_n": args.min_group_n,
+                                               "min_gap_pp": args.min_gap_pp})
+    Path(args.output).write_text(json.dumps(package, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(counts, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

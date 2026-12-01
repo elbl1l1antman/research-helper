@@ -9,7 +9,7 @@ except ImportError:
     from report_table_evidence import aggregate_measure, table_head_and_total
 
 
-_COUNT = re.compile(r"(?:wt)?(?:사례수|표본수|응답수|빈도수|빈도|n)(?:\(명\))?", re.I)
+_COUNT = re.compile(r"(?:wt)?(?:사례수|표본수|응답수|빈도수|빈도|n)(?:\((?:명|개|개사|건|곳|사)\))?", re.I)
 _ABSOLUTE_UNITS = r"명|인|개|건|회|원|천원|만원|백만원|천만원|억원|십억원"
 _NUMBER = re.compile(r"([+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?)")
 
@@ -72,3 +72,39 @@ def format_table_display(table, options):
             converted.append(cell)
         matrix.append(converted)
     return {**table, "matrix": matrix, "cells": [c for row in matrix for c in row]}
+
+
+def apply_header_labels(table, options):
+    """Replace the header's BASE cell and 사례수 label text when the style asks for it.
+
+    The BASE condition itself stays on the table (``base_label``) for the note line.
+    """
+    base_text = options.get("base_header_text")
+    count_text = options.get("count_header_text")
+    if base_text is None and count_text is None:
+        return table
+    headers, _ = table_head_and_total(table)
+    header_ids = {id(cell) for row in headers for cell in row}
+    matrix = []
+    for row in table["matrix"]:
+        converted = []
+        for cell in row:
+            if id(cell) in header_ids and not cell.get("covered_by"):
+                text = re.sub(r"\s+", "", str(cell.get("display_text") or ""))
+                if base_text is not None and cell.get("role") == "base":
+                    cell = {**cell, "display_text": base_text}
+                elif count_text is not None and cell.get("role") in {"header", "banner_horizontal"} and _COUNT.fullmatch(text):
+                    cell = {**cell, "display_text": count_text}
+            converted.append(cell)
+        matrix.append(converted)
+    return {**table, "matrix": matrix, "cells": [c for row in matrix for c in row]}
+
+
+def metadata_text(pattern, base, unit, n=None):
+    """Fill the top note line; a pattern part like ", n={n}" is dropped when n is unknown."""
+    if n in (None, ""):
+        pattern = re.sub(r"[,|]?\s*n\s*=\s*{n}", "", pattern)
+        n = ""
+    elif isinstance(n, (int, float)) or str(n).replace(",", "").isdigit():
+        n = f"{int(str(n).replace(',', '')):,}"
+    return pattern.replace("{base}", str(base)).replace("{unit}", str(unit)).replace("{n}", str(n))

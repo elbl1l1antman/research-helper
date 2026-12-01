@@ -136,6 +136,36 @@ class HwpxStyleRegistryTests(unittest.TestCase):
             char = next(item for item in descendants(header, "charPr") if item.get("id") == style.get("charPrIDRef"))
             self.assertEqual(char.get("height"), "1200")
 
+    def test_text_color_is_written_to_named_style_char_property(self):
+        config = copy.deepcopy(DEFAULT_HWP_STYLE_CONFIG)
+        config["paragraph_styles"]["표배너"]["text_color"] = "FFFFFF"
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / "base.hwpx", Path(directory) / "out.hwpx"
+            write_fixture(source)
+            mapping = register_named_styles(source, output, config)
+            with zipfile.ZipFile(output) as archive:
+                header = ET.fromstring(archive.read("Contents/header.xml"))
+            styles = descendants(header, "style")
+            chars = {item.get("id"): item for item in descendants(header, "charPr")}
+            self.assertEqual(chars[styles[mapping["표배너"]].get("charPrIDRef")].get("textColor"), "#FFFFFF")
+            self.assertEqual(chars[styles[mapping["표숫자"]].get("charPrIDRef")].get("textColor"), "#000000")
+
+    def test_keep_words_sets_korean_word_breaking(self):
+        config = copy.deepcopy(DEFAULT_HWP_STYLE_CONFIG)
+        config["paragraph_styles"]["표보기"]["keep_words"] = True
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / "base.hwpx", Path(directory) / "out.hwpx"
+            write_fixture(source)
+            mapping = register_named_styles(source, output, config)
+            with zipfile.ZipFile(output) as archive:
+                header = ET.fromstring(archive.read("Contents/header.xml"))
+            styles = descendants(header, "style")
+            paras = {item.get("id"): item for item in descendants(header, "paraPr")}
+            kept = descendants(paras[styles[mapping["표보기"]].get("paraPrIDRef")], "breakSetting")
+            self.assertEqual([node.get("breakNonLatinWord") for node in kept], ["KEEP_WORD"])
+            other = descendants(paras[styles[mapping["표숫자"]].get("paraPrIDRef")], "breakSetting")
+            self.assertEqual(other, [])
+
     def test_duplicate_style_references_follow_survivor_before_id_reuse(self) -> None:
         root = ET.fromstring(HEADER_XML)
         styles = child(child(root, "refList"), "styles")

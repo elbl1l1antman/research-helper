@@ -7,20 +7,83 @@ preview shows exactly the fragments, widths, and warnings the writer will use.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict
 
 try:
-    from .hwp_style_config import TABLE_OUTPUT_DEFAULTS
-    from .hwp_table_layout import apply_vertical_banner_policy, plan_table_parts, prepare_report_table
+    from .hwp_style_config import TABLE_OUTPUT_DEFAULTS, margin_units, style_name_for_cell_role
+    from .hwp_table_layout import _text_units, apply_vertical_banner_policy, plan_table_parts, prepare_report_table
     from .hwp_table_layout_options import LAYOUT_DEFAULTS
-    from .hwp_table_output import format_table_display
+    from .hwp_table_output import apply_header_labels, format_table_display
     from .report_table_matrix import resolve_table_metadata
 except ImportError:
-    from hwp_style_config import TABLE_OUTPUT_DEFAULTS
-    from hwp_table_layout import apply_vertical_banner_policy, plan_table_parts, prepare_report_table
+    from hwp_style_config import TABLE_OUTPUT_DEFAULTS, margin_units, style_name_for_cell_role
+    from hwp_table_layout import _text_units, apply_vertical_banner_policy, plan_table_parts, prepare_report_table
     from hwp_table_layout_options import LAYOUT_DEFAULTS
-    from hwp_table_output import format_table_display
+    from hwp_table_output import apply_header_labels, format_table_display
     from report_table_matrix import resolve_table_metadata
+
+
+# Hancom breaks Korean header labels per character inside narrow table cells even when the
+# style asks for word breaks, so long labels get explicit line breaks at natural points:
+# before "(" or "_", after "/", and at spaces ("출력(프린팅)" -> "출력\n(프린팅)").
+_SEGMENT = re.compile(r"[^\s(_/]*/|[(_][^\s(_/]*/?|[^\s(_/]+|\s+")
+
+
+def _wrap_label(text: str, room_units: float) -> str:
+    """Greedy line fill over natural segments; a segment longer than a line stays whole."""
+    lines, current = [], ""
+    for segment in _SEGMENT.findall(text):
+        if segment.isspace():
+            if current:
+                current += " "
+            continue
+        if current and _text_units(current.rstrip() + segment) > room_units:
+            lines.append(current.rstrip())
+            current = segment
+        else:
+            current += segment
+    if current.strip():
+        lines.append(current.rstrip())
+    return "\n".join(lines)
+
+
+def add_header_break_hints(table: Dict[str, Any], style_config: Dict[str, Any] | None) -> Dict[str, Any]:
+    """Break header labels wider than their column into lines at natural points.
+
+    The width check uses the planned column widths minus the cell's side margins; labels that
+    fit on one line keep their original text, so nothing changes where nothing would wrap.
+    """
+    widths = table.get("column_widths_hwpunit")
+    header_rows = int(table.get("header_row_count") or 0)
+    if not widths or not header_rows:
+        return table
+    config = style_config or {}
+    changed = False
+    matrix = []
+    for row_index, row in enumerate(table["matrix"]):
+        converted = []
+        for col_index, cell in enumerate(row):
+            text = str(cell.get("display_text") or "")
+            if (row_index < header_rows and not cell.get("covered_by") and text and "\n" not in text
+                    and cell.get("role") in {"banner_horizontal", "header"}):
+                name = style_name_for_cell_role("header" if row_index == header_rows - 1 else cell["role"], config)
+                font = config.get("paragraph_styles", {}).get(name, {}).get("font_size_pt", 9)
+                margins = config.get("table_cell_styles", {}).get(name, {}).get("margins_mm") or {}
+                room = sum(widths[col_index:col_index + int(cell.get("colspan") or 1)])
+                room -= sum(margin_units(margins.get(side, 0)) for side in ("left", "right"))
+                # 0.9: Hancom's bold glyphs run wider than the 1/0.55 character estimate.
+                room_units = room * 0.9 / (font * 100)
+                if _text_units(text) > room_units:
+                    wrapped = _wrap_label(text, room_units)
+                    if wrapped != text:
+                        cell = {**cell, "display_text": wrapped}
+                        changed = True
+            converted.append(cell)
+        matrix.append(converted)
+    if not changed:
+        return table
+    return {**table, "matrix": matrix, "cells": [c for row in matrix for c in row]}
 
 
 def table_font_size(style_config: Dict[str, Any] | None) -> float:
@@ -58,7 +121,11 @@ def prepare_source(table, style_config, layout):
     """Apply the same display formatting and banner policy the writer uses."""
     metadata = resolve_table_metadata(table)
     source = {**table, "base_label": metadata["base_label"], "unit": metadata["unit"]}
-    source = format_table_display(source, {**TABLE_OUTPUT_DEFAULTS, **(style_config or {}).get("table_output", {})})
+    options = {**TABLE_OUTPUT_DEFAULTS, **(style_config or {}).get("table_output", {})}
+    source = format_table_display(source, options)
+    source = apply_header_labels(source, options)
+    if "metadata_pattern" in options:
+        source["metadata_pattern"] = options["metadata_pattern"]
     return apply_vertical_banner_policy(source, layout["vertical_banner_policy"]), metadata
 
 
@@ -96,6 +163,8 @@ def plan_hwp_table(
     source, metadata = prepare_source(table, style_config, layout)
     orientation, width, planned = choose_orientation(source, body_width, font_size, style_config, layout, landscape_width)
     parts = [prepare_report_table(part, layout["header_merge_policy"]) for part in planned]
+    if {**TABLE_OUTPUT_DEFAULTS, **(style_config or {}).get("table_output", {})}.get("header_break_hints"):
+        parts = [add_header_break_hints(part, style_config) for part in parts]
 
     warnings = [f"{key}: {ignored}"] if ignored else []
     if "확인 필요" in (metadata["base_label"], metadata["unit"]):

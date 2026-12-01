@@ -12,10 +12,23 @@ TABLE_STYLE_NAMES = ("표보기", "표배너", "표숫자")
 CAPTION_STYLES = ("표제목", "표번호")
 TABLE_OUTPUT_DEFAULTS = {"number_pattern": "<표 {number}>", "inline": False, "value_decimals": -1,
                          "value_grouping": True, "sample_grouping": True}
+# Optional table_output keys; absent means the original behavior.
+#   base_header_text  : text shown instead of "BASE:…" in the header (e.g. "구   분")
+#   count_header_text : text shown instead of the 사례수 header (e.g. "사례 수(개)")
+#   metadata_pattern  : top note line, placeholders {base} {unit} {n}
+#   part_pattern      : split-table caption suffix, placeholders {index} {count}
+#   value_min_units   : minimum value-column width in full-width characters (3..8, default 5)
+#   header_break_hints: true breaks header labels wider than their column into lines at natural points
+TABLE_OUTPUT_TEXT_OPTIONS = ("base_header_text", "count_header_text", "metadata_pattern", "part_pattern")
+DEFAULT_METADATA_PATTERN = "[BASE : {base} | 단위 : {unit}]"
+DEFAULT_PART_PATTERN = " [{index}/{count}]"
 OPTIONAL_ROLE_STYLES = {
     "header": "표머리행", "banner_horizontal": "표가로배너",
     "banner_vertical": "표세로배너", "base": "표BASE",
+    # Cells of the overall-total row ("■ 전체"); only used when the config defines it.
+    "total": "표전체",
 }
+TOTAL_ROW_LABELS = {"전체", "total", "TOTAL", "Total"}
 MARGIN_SIDES = ("top", "bottom", "left", "right")
 LINE_GROUPS = ("outer", "inner_horizontal", "inner_vertical", "header_bottom")
 # Hancom 13.0.0.711: map the saved HWPX meaning, not the similar API name.
@@ -91,6 +104,10 @@ def validate_hwp_style_config(config: Dict[str, Any]) -> Dict[str, Any]:
         )
         if style.get("alignment") not in {"left", "center", "right", "justify"}:
             raise ValueError(f"{prefix}.alignment: expected left, center, right, or justify")
+        if "text_color" in style:
+            style["text_color"] = _color(style["text_color"], f"{prefix}.text_color")
+        if "keep_words" in style and not isinstance(style["keep_words"], bool):
+            raise ValueError(f"{prefix}.keep_words: expected boolean")
 
     cell_styles = _object(normalized.get("table_cell_styles"), "table_cell_styles")
     if set(cell_styles) != set(TABLE_STYLE_NAMES) | optional:
@@ -134,6 +151,20 @@ def validate_hwp_style_config(config: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("inline", "value_grouping", "sample_grouping"):
         if type(output[key]) is not bool:
             raise ValueError(f"table_output.{key}: expected boolean")
+    for key in TABLE_OUTPUT_TEXT_OPTIONS:
+        if key in output:
+            value = _text(output[key], f"table_output.{key}", allow_empty=key.endswith("_header_text"))
+            if len(value) > 80 or any(c in value for c in "\r\n\t"):
+                raise ValueError(f"table_output.{key}: 80자 이내 한 줄로 입력하세요.")
+    for key, names in (("metadata_pattern", {"base", "unit", "n"}), ("part_pattern", {"index", "count"})):
+        if key in output:
+            used = set(re.findall(r"{(\w*)}", output[key]))
+            if used - names or output[key].count("{") != output[key].count("}"):
+                raise ValueError(f"table_output.{key}: 사용할 수 있는 자리표시는 {', '.join('{' + n + '}' for n in sorted(names))}입니다.")
+    if "header_break_hints" in output and type(output["header_break_hints"]) is not bool:
+        raise ValueError("table_output.header_break_hints: expected boolean")
+    if "value_min_units" in output:
+        output["value_min_units"] = _number(output["value_min_units"], "table_output.value_min_units", 3, 8)
     normalized["table_output"] = output
     return normalized
 
@@ -151,6 +182,27 @@ def style_name_for_cell_role(role: str, config: Dict[str, Any] | None = None) ->
     if role == "value":
         return "표숫자"
     return "표보기"
+
+
+def is_total_row(matrix_row: Any) -> bool:
+    """True when the row's own label cell reads 전체/TOTAL (decorations such as ■ ignored)."""
+    for cell in matrix_row or ():
+        if not isinstance(cell, dict) or cell.get("covered_by"):
+            continue
+        if cell.get("role") in {"stub", "banner_vertical"}:
+            label = re.sub(r"[\s■□▣◆◇●○▶◀]", "", str(cell.get("display_text") or ""))
+            if label in TOTAL_ROW_LABELS:
+                return True
+    return False
+
+
+def style_name_for_cell(table: Dict[str, Any], row_index: int, role: str, config: Dict[str, Any] | None = None) -> str:
+    """Like style_name_for_cell_role, but total-row label/value cells use 표전체 when configured."""
+    if role in {"stub", "value", "banner_vertical"} and "표전체" in (config or {}).get("table_cell_styles", {}):
+        matrix = (table or {}).get("matrix") or []
+        if 0 <= row_index < len(matrix) and is_total_row(matrix[row_index]):
+            return "표전체"
+    return style_name_for_cell_role(role, config)
 
 
 def margin_units(mm: float) -> int:

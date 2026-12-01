@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 try:
-    from .hwp_style_config import CAPTION_STYLES, DEFAULT_HWP_STYLE_CONFIG, HWP_LINE_NAMES, REQUIRED_STYLE_NAMES, TABLE_OUTPUT_DEFAULTS, load_hwp_style_config, margin_units, style_name_for_cell_role
+    from .hwp_style_config import CAPTION_STYLES, DEFAULT_HWP_STYLE_CONFIG, HWP_LINE_NAMES, REQUIRED_STYLE_NAMES, TABLE_OUTPUT_DEFAULTS, load_hwp_style_config, margin_units, style_name_for_cell, style_name_for_cell_role
     from .hwpx_style_registry import register_named_styles
     from .report_package import split_narrative_blocks
     from .report_table_matrix import resolve_table_metadata
@@ -36,7 +36,7 @@ try:
     from .hwp_table_layout_options import layout_for_table, load_table_layout
     from .hwp_table_planning import plan_hwp_table
 except ImportError:
-    from hwp_style_config import CAPTION_STYLES, DEFAULT_HWP_STYLE_CONFIG, HWP_LINE_NAMES, REQUIRED_STYLE_NAMES, TABLE_OUTPUT_DEFAULTS, load_hwp_style_config, margin_units, style_name_for_cell_role
+    from hwp_style_config import CAPTION_STYLES, DEFAULT_HWP_STYLE_CONFIG, HWP_LINE_NAMES, REQUIRED_STYLE_NAMES, TABLE_OUTPUT_DEFAULTS, load_hwp_style_config, margin_units, style_name_for_cell, style_name_for_cell_role
     from hwpx_style_registry import register_named_styles
     from report_package import split_narrative_blocks
     from report_table_matrix import resolve_table_metadata
@@ -842,7 +842,7 @@ def write_body(
                         size, remainder = divmod(width - 500, count)
                         for row in range(len(rows)):
                             for col in range(count):
-                                name = style_name_for_cell_role(table_cell_role(table, row, col), style_config)
+                                name = style_name_for_cell(table, row, table_cell_role(table, row, col), style_config)
                                 margins = style_config["table_cell_styles"][name].get("margins_mm", {})
                                 if size <= sum(margin_units(margins.get(side, 0)) for side in ("left", "right")):
                                     raise ValueError(f"{row + 1}행 {col + 1}열: 셀 여백을 빼면 글자가 들어갈 폭이 없습니다.")
@@ -930,9 +930,10 @@ def write_table_part(hwp, table, title, report, profile, workbook, style_indexes
     if int(table.get("part_index") or 1) > 1:
         run_action(hwp, "BreakPage", report, "body")
     caption = table.get('title') or title
-    if int(table.get("part_count") or 1) > 1:
-        caption += f" [{table['part_index']}/{table['part_count']}]"
     options = {**TABLE_OUTPUT_DEFAULTS, **(style_config or {}).get("table_output", {})}
+    if int(table.get("part_count") or 1) > 1:
+        caption += (options.get("part_pattern") or " [{index}/{count}]").replace(
+            "{index}", str(table["part_index"])).replace("{count}", str(table["part_count"]))
     reset = table_number_reset(report, table)
     table.update(caption_text=caption, caption_number=report.get("table_caption_count", 1), caption_pattern=options["number_pattern"],
                  inline_requested=options["inline"])
@@ -1020,6 +1021,8 @@ def apply_caption_char_shape(hwp, style):
     hwp.HAction.GetDefault("CharShape", params.HSet)
     params.Height = round(style.get("font_size_pt", 10) * 100)
     params.Bold = int(style.get("bold", False))
+    if style.get("text_color"):
+        params.TextColor = hwp_color(hwp, style["text_color"])
     for script in ("Hangul", "Latin", "Hanja", "Japanese", "Other", "Symbol", "User"):
         setattr(params, "FaceName" + script, style.get("font_family", "맑은 고딕"))
     if not hwp.HAction.Execute("CharShape", params.HSet):
@@ -1227,10 +1230,10 @@ def insert_hwp_table(
                 next_checkpoint = record_cell_progress(report, checkpoint_path, next_checkpoint,
                     row_idx, col_idx, row_idx * len(row) + col_idx, len(rows) * len(row), "fill")
                 role = table_cell_role(table or {}, row_idx, col_idx)
-                style_name = style_name_for_cell_role(role, style_config)
+                style_name = style_name_for_cell(table or {}, row_idx, role, style_config)
                 if style_indexes is not None and not final_cell_styles:
                     apply_named_style(hwp, require_style_index(style_indexes, style_name), report, style_name)
-                insert_text(hwp, value, report)
+                insert_text(hwp, cell_text(value), report)
                 if style_config is not None and not final_cell_styles:
                     apply_cell_appearance(
                         hwp,
@@ -2002,7 +2005,7 @@ def compact_row_heights(table, style_config):
             role = table_cell_role(table, row_index, col_index)
             if role == "merge_guard":
                 continue
-            name = style_name_for_cell_role(role, config)
+            name = style_name_for_cell(table, row_index, role, config)
             paragraph = config["paragraph_styles"][name]
             font_size = paragraph["font_size_pt"]
             spacing = max(1.0, paragraph["line_spacing_percent"] / 100)
@@ -2146,7 +2149,7 @@ def apply_table_matrix_styles(
         next_checkpoint = record_cell_progress(report, checkpoint_path, next_checkpoint,
             row_index, col_index, position, len(cells), "style")
         visited_lists.add(int(hwp.GetPos()[0]))
-        style_name = style_name_for_cell_role(table_cell_role(table, row_index, col_index), style_config)
+        style_name = style_name_for_cell(table, row_index, table_cell_role(table, row_index, col_index), style_config)
         # Select the cell's text list, not the cell block (Delete on a block is not text deletion).
         if not run_action(hwp, "MoveListBegin", report, "style"):
             raise HwpWriterError("style", "MoveListBegin", "붙여넣은 표 셀 텍스트 시작 위치를 찾지 못했습니다.")
@@ -2156,7 +2159,7 @@ def apply_table_matrix_styles(
         if tuple(hwp.GetPos()) != text_start and not run_action(hwp, "Delete", report, "style"):
             raise HwpWriterError("style", "Delete", "붙여넣은 표 셀 내용을 지우지 못했습니다.")
         apply_named_style(hwp, require_style_index(style_indexes, style_name), report, style_name)
-        insert_text(hwp, value, report)
+        insert_text(hwp, cell_text(value), report)
         apply_cell_appearance(
             hwp,
             style_config,
@@ -2220,6 +2223,11 @@ def table_result(table: Dict[str, Any], insert_mode: str, ctrl_id: str, style_st
         "caption_number": table.get("caption_number"),
         "inline_applied": table.get("inline_applied", False),
     }
+
+
+def cell_text(value: Any) -> str:
+    """Planned line breaks inside a table cell become Hancom paragraph breaks."""
+    return str(value).replace("\r\n", "\n").replace("\n", "\r\n")
 
 
 def insert_text(hwp, text: str, report: Dict[str, Any]) -> None:
