@@ -69,6 +69,32 @@ report_automation_launcher\bin\ReportAutomationLauncher.exe --workbook outputs\3
   --page-setup outputs\3dp_2026\page_setup_2025.json --output outputs\3dp_2026\3dp_usage_report_draft.hwpx --max-sections 5
 ```
 
+## 공급사 (2025 보고서 제3장 기준)
+
+2025 제3장(Section7) 결과표는 수요사와 구성이 같고 색만 다르다: 제목·머리행 4888C6, 선 6182D6,
+전체 행 EDF5FA, 표 번호 「표 3-n」. 서식 파일: `report_automation_engine/config/hwp_style_3dprinting_supply.json`.
+본문 문체는 "3D프린팅 공급기업(n개)을 대상으로 …", 배너는 "산업 유형/세부 산업 유형별로 보면 …"이다.
+
+`pct_only_workbook.py` 추가 옵션(수요사 결과는 그대로):
+- `--drop-banner NAME`: 배너 묶음 제거. 공급사 '주력 사업(소분류)'는 "DK 분류 안됨" 1행뿐이라 뺀다.
+- `--rename-banner OLD=NEW`: 배너 이름을 2025 표기로 바꾼다.
+- `--strip-row-prefix`: "장비제조-3D프린터 국내 제조" → "3D프린터 국내 제조"(같은 표에 "장비제조" 행이 있을 때).
+- `--single-header`는 "사례수 | 평균(%) | 평균(%)…"처럼 측정값 이름만 반복되는 둘째 머리행도 지운다.
+
+`survey_narrative.py` 추가: `--group-label 배너=표기`, '01)자동차' 같은 번호 접두어 제거, '평균(%)' 머리행은
+위 줄 보기명 사용, 평균·합계 열은 순위에서 제외, 1+2+3순위 기준 문구, 질문형 제목은 따옴표로 인용,
+보기 30% 이상이 '.2'·'100.000' 같은 원값인 표는 분석문을 만들지 않는다. 조사는 괄호 앞 단어를 따른다
+("'수도권(서울,인천,경기)'이").
+
+```powershell
+.venv\Scripts\python.exe tools\qa\pct_only_workbook.py <공급사 Table(N %).xlsx> outputs\3dp_2026_supply\supply_table_pct2.xlsx --plain-counts --single-header `
+  --drop-banner "주력 사업(소분류)" --rename-banner "주력 사업(대분류)=산업 유형" `
+  --rename-banner "주력 사업(중분류)=세부 산업 유형" --rename-banner "주력 사업(장비)=장비 사업 유형" --strip-row-prefix
+# 런처로 package 생성 후(단위는 원본 N/% 통합표 package에서 가져옴)
+.venv\Scripts\python.exe -m report_automation_engine.survey_narrative <package> --output <package_narr> --population "3D프린팅 공급기업"
+# writer: --style-config report_automation_engine\config\hwp_style_3dprinting_supply.json
+```
+
 ## 2025와 아직 다른 점
 
 - `header_break_hints`: 열보다 긴 머리행 보기명을 "(", "_" 앞, "/" 뒤, 띄어쓰기에서 직접 줄을 나눈다
@@ -89,3 +115,9 @@ report_automation_launcher\bin\ReportAutomationLauncher.exe --workbook outputs\3
 - 같은 조건 전체 168문항(v2): 약 2시간 9분(시간 제한으로 164문항에서 멈춘 뒤 recovery로 이어 씀), 오류 0,
   표 230개, 231쪽, numcheck 17,182값 불일치 0. 클립보드 실패 경고 없음.
   보유대수 표(1대~88대처럼 대수별 보기)는 최대 6개 표로 나뉜다. 2025는 합계·평균으로 요약했다.
+- 공급사(2026-12-02): 집계표 109개(373개사). 분석문 78개 재작성, 31개 기존 문장 유지(명·억원 단위 표,
+  원값 분포 표). 5문항 표본 2분 10초, 오류 0, 표 6개, numcheck 576값 불일치 0.
+  클립보드 붙여넣기는 표본에서 모두 실패해 셀 단위 쓰기로 대체(값 일치). `pytest tests`: 393 통과, 1 건너뜀.
+  전체 109문항(v1): 2시간 51분, 오류 0, 표 345개(52문항 가로 분할), numcheck 32,344값 중 HWPX 누락 0.
+  Excel↔package 1건: T0054 매출액 421384.4999…(엑셀 표시 421,384)을 package가 421,385로 반올림(부동소수 오차).
+  클립보드 실패 경고 53건(셀 단위 쓰기로 대체, 값 일치).

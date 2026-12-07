@@ -5,7 +5,14 @@ collapsed to "사례수 | % | % ...", and the trailing "계" pair is dropped. Th
 (merged over N and %) moves onto the kept % column. Other blocks are copied unchanged.
 Values and number formats are copied; the source workbook is never modified.
 
+--drop-banner NAME removes a banner group (its "■ NAME" row and the rows under it), e.g. a group
+whose only row is "DK 분류 안됨". --rename-banner OLD=NEW renames a group ("주력 사업(대분류)=산업 유형").
+--strip-row-prefix writes "장비제조-3D프린터 국내 제조" as "3D프린터 국내 제조" when "장비제조" is a row of
+another group in the same block. With --single-header, blocks whose second header row is "사례수" plus one
+repeated measure ("평균(%)") also lose that row.
+
 Usage: pct_only_workbook.py <TableN.xlsx> <out.xlsx> [--sheet Sheet1] [--keep-total] [--plain-counts]
+       [--drop-banner NAME ...] [--rename-banner OLD=NEW ...] [--strip-row-prefix]
 """
 import argparse
 import re
@@ -22,7 +29,15 @@ parser.add_argument("--keep-total", action="store_true", help="Keep the trailing
 parser.add_argument("--single-header", action="store_true",
                     help="Drop the '사례수 | % | %' row of collapsed blocks; 사례수 moves onto the banner row.")
 parser.add_argument("--plain-counts", action="store_true", help="Write '(820)' sample counts as numbers (820).")
+parser.add_argument("--drop-banner", action="append", default=[], metavar="NAME",
+                    help="Drop the rows of this banner group (label without the leading ■).")
+parser.add_argument("--rename-banner", action="append", default=[], metavar="OLD=NEW")
+parser.add_argument("--strip-row-prefix", action="store_true",
+                    help="Drop a 'parent-' prefix from row labels when the parent is a row of another group.")
 args = parser.parse_args()
+drop_banners = {name.strip() for name in args.drop_banner}
+rename_banners = dict((old.strip(), new.strip()) for old, new in (item.split("=", 1) for item in args.rename_banner))
+MEASURE = re.compile(r"^(%|평균|합계|(평균|합계)?\s*\([^)]*\))$")
 
 wb = openpyxl.load_workbook(args.source)
 src = wb[args.sheet]
@@ -69,8 +84,23 @@ for start, end in blocks:
         collapsed += 1
     else:
         keep = [c for c in range(1, max_col + 1)]
+    measure_cols = [c for c in range(4, max_col + 1) if marks[c - 1]]
+    measures = {re.sub(r"[\s▶◀]", "", marks[c - 1]) for c in measure_cols}
+    uniform = (not paired and marks[2] == "사례수" and len(measures) == 1 and MEASURE.match(next(iter(measures)))
+               # every measure column has a name of its own above it (not a merge from the 사례수 column)
+               and all(text(start + 1, c) and merged_anchor.get((start + 1, c), (0, c))[1] == c for c in measure_cols))
+    collapse_head = args.single_header and (paired or uniform)
+    parents = {text(r, 2) for r in range(start, end) if text(r, 2)} if args.strip_row_prefix else set()
+    banner = ""
     for r in range(start, end):
-        if paired and args.single_header and r == head:
+        if collapse_head and r == head:
+            continue
+        label = text(r, 1)
+        if label.startswith("■"):
+            banner = label.lstrip("■").strip()
+        elif label:
+            banner = ""
+        if banner in drop_banners:
             continue
         orow = row_map[r] = next_row
         next_row += 1
@@ -79,8 +109,14 @@ for start, end in blocks:
             value = cell.value
             if paired and r == start + 1 and c > 3:
                 value = anchored_text(r, c)
-            if paired and args.single_header and r == start + 1 and c == 3:
+            if collapse_head and r == start + 1 and c == 3:
                 value = text(head, 3) or "사례수"
+            if c == 1 and isinstance(value, str) and value.lstrip().startswith("■"):
+                name = value.lstrip().lstrip("■").strip()
+                value = f"■ {rename_banners[name]}" if name in rename_banners else value
+            if c == 2 and parents and isinstance(value, str) and "-" in value:
+                parent, _, rest = value.partition("-")
+                value = rest.strip() if parent.strip() in parents and rest.strip() else value
             sample = isinstance(value, str) and re.fullmatch(r"\(\s*[\d,]+\s*\)", value.strip())
             if sample and args.plain_counts:
                 value = int(re.sub(r"[^\d]", "", value))
@@ -92,10 +128,10 @@ for start, end in blocks:
     # Keep merges that sit wholly in the label columns (A:C) of this block.
     for rng in src.merged_cells.ranges:
         if start <= rng.min_row and rng.max_row < end and rng.max_col <= 3:
-            top, bottom = row_map.get(rng.min_row), row_map.get(rng.max_row)
-            if top is None or bottom is None:
-                bottom = max(v for k, v in row_map.items() if rng.min_row <= k <= rng.max_row)
-                top = min(v for k, v in row_map.items() if rng.min_row <= k <= rng.max_row)
+            kept = [v for k, v in row_map.items() if rng.min_row <= k <= rng.max_row]
+            if not kept:  # every row of the merge was dropped
+                continue
+            top, bottom = min(kept), max(kept)
             if (top, bottom, rng.min_col, rng.max_col) != (bottom, bottom, rng.max_col, rng.max_col):
                 out.merge_cells(start_row=top, end_row=bottom, start_column=rng.min_col, end_column=rng.max_col)
 

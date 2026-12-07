@@ -1,0 +1,267 @@
+{
+  "schema_version": "1.0",
+  "preset_name": "3D프린팅 실태조사 서식 · KoPub 파랑 (공급사)",
+  "paragraph_styles": {
+    "보고서 본문1": {
+      "font_family": "KoPubWorld돋움체 Light",
+      "font_size_pt": 11,
+      "bold": false,
+      "bullet": "●",
+      "line_spacing_percent": 160,
+      "left_indent_mm": 7.1,
+      "first_line_indent_mm": 0,
+      "alignment": "justify"
+    },
+    "보고서 본문2": {
+      "font_family": "KoPubWorld돋움체 Light",
+      "font_size_pt": 11,
+      "bold": false,
+      "bullet": "●",
+      "line_spacing_percent": 160,
+      "left_indent_mm": 7.1,
+      "first_line_indent_mm": 0,
+      "alignment": "justify"
+    },
+    "표제목": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 10,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 130,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "left",
+      "text_color": "4888C6"
+    },
+    "표번호": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 10,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 130,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "left",
+      "text_color": "4888C6"
+    },
+    "표보기": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 9,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "262626",
+      "keep_words": true
+    },
+    "표배너": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 9,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "FFFFFF",
+      "keep_words": true
+    },
+    "표숫자": {
+      "font_family": "KoPub돋움체 Medium",
+      "font_size_pt": 8.5,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "262626",
+      "keep_words": true
+    },
+    "표머리행": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 9,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "FFFFFF",
+      "keep_words": true
+    },
+    "표가로배너": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 9,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "FFFFFF",
+      "keep_words": true
+    },
+    "표세로배너": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 9,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "262626",
+      "keep_words": true
+    },
+    "표BASE": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 9,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "FFFFFF",
+      "keep_words": true
+    },
+    "표전체": {
+      "font_family": "KoPub돋움체 Bold",
+      "font_size_pt": 8.5,
+      "bold": false,
+      "bullet": "",
+      "line_spacing_percent": 110,
+      "left_indent_mm": 0,
+      "first_line_indent_mm": 0,
+      "alignment": "center",
+      "text_color": "262626",
+      "keep_words": true
+    }
+  },
+  "table_output": {
+    "number_pattern": "「표 3-{number}」",
+    "inline": false,
+    "value_decimals": 1,
+    "value_grouping": true,
+    "sample_grouping": true,
+    "base_header_text": "구   분",
+    "count_header_text": "사례수 (개)",
+    "metadata_pattern": "(Base : {base}, n={n}, 단위 : {unit})",
+    "part_pattern": " ({index}/{count})",
+    "value_min_units": 3.5,
+    "header_break_hints": true
+  },
+  "table_cell_styles": {
+    "표보기": {
+      "fill_color": "FFFFFF",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표배너": {
+      "fill_color": "4888C6",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표숫자": {
+      "fill_color": "FFFFFF",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표머리행": {
+      "fill_color": "4888C6",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표가로배너": {
+      "fill_color": "4888C6",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표세로배너": {
+      "fill_color": "FFFFFF",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표BASE": {
+      "fill_color": "4888C6",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    },
+    "표전체": {
+      "fill_color": "EDF5FA",
+      "vertical_alignment": "center",
+      "margins_mm": {
+        "top": 0.5,
+        "bottom": 0.5,
+        "left": 1.0,
+        "right": 1.0
+      }
+    }
+  },
+  "table_border": {
+    "inner_width_mm": 0.12,
+    "outer_width_mm": 0.4,
+    "color": "6182D6",
+    "show_side_borders": false,
+    "edges": {
+      "outer": {
+        "type": "solid",
+        "width_mm": 0.4,
+        "color": "6182D6"
+      },
+      "header_bottom": {
+        "type": "solid",
+        "width_mm": 0.12,
+        "color": "6182D6"
+      },
+      "inner_horizontal": {
+        "type": "solid",
+        "width_mm": 0.12,
+        "color": "6182D6"
+      },
+      "inner_vertical": {
+        "type": "solid",
+        "width_mm": 0.12,
+        "color": "6182D6"
+      }
+    }
+  }
+}

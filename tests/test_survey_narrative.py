@@ -74,9 +74,47 @@ class SurveyNarrativeTests(unittest.TestCase):
         apply_survey_narratives(package)
         self.assertEqual(len(package["sections"][0]["narrative_blocks"]), 3)
 
-    def test_batchim_ignores_closing_brackets(self):
+    def test_supplier_wording_and_sub_category_labels(self):
+        table = survey_table(
+            ["2000년 이전", "2020년 이후"], ["373", "7.0", "17.2"],
+            [("주력 사업(대분류)", "장비제조", ["123", "8.9", "13.0"]),
+             ("주력 사업(대분류)", "서비스", ["201", "5.0", "20.4"]),
+             ("주력 사업(중분류)", "장비제조-3D프린터 국내 제조", ["47", "25.5", "10.0"]),
+             ("주력 사업(중분류)", "서비스-출력지원 서비스", ["142", "4.0", "21.1"])],
+            title="설립연도 구간")
+        options = {"population": "3D프린팅 공급기업",
+                   "group_labels": {"주력 사업(대분류)": "산업 유형", "주력 사업(중분류)": "세부 산업 유형"}}
+        lines = build_narrative(table, options).split("\n")
+        self.assertTrue(lines[0].startswith("3D프린팅 공급기업(373개)을 대상으로 설립연도 구간을 조사한 결과, "))
+        self.assertEqual(lines[1], "세부 산업 유형별로 살펴보면, '2000년 이전' 응답이 '3D프린터 국내 제조'(25.5%)에서 "
+                                   "타 유형 대비 높게 나타남")
+
+    def test_mean_share_tables_name_options_by_the_upper_header(self):
+        table = survey_table(["공공 (B to G)", "민간 (B to B, B to C)"], ["373", "30.6", "69.4"], [],
+                             title="2025년 매출액 수요처별 비중")
+        table["matrix"].insert(1, [cell("blank", "", covered_by="A1"), cell("blank", "", covered_by="A1"),
+                                   cell("banner_horizontal", "사례수"), cell("banner_horizontal", "평균(%)"),
+                                   cell("banner_horizontal", "평균(%)")])
+        table["matrix"][0][2]["display_text"] = ""  # 사례수 sits on the lower row
+        self.assertIn("'공공 (B to G)'이 30.6%, '민간 (B to B, B to C)'이 69.4%로 나타남", build_narrative(table))
+
+    def test_raw_value_columns_and_question_titles(self):
+        raw = survey_table(["0원", ".1", ".2", "3억원"], ["373", "7.0", "7.2", "5.4", "5.1"], [], title="총 매출액")
+        self.assertEqual(build_narrative(raw), "")
+        question = survey_table(["예", "아니오"], ["373", "35.7", "64.3"], [],
+                                title="데이터를 수집·관리하고 있습니까?")
+        self.assertIn("대상으로 '데이터를 수집·관리하고 있습니까?' 질문의 응답을 조사한 결과, ", build_narrative(question))
+        coded = survey_table(["01)자동차", "02)우주/항공", "평균(명)"], ["373", "1.5", "1.1", "2.1"], [],
+                             title="수요 산업별 비중 - summary(평균)")
+        self.assertIn("수요 산업별 비중을 조사한 결과, '자동차'가 1.5%, '우주/항공'이 1.1%로 나타남", build_narrative(coded))
+        ranked = survey_table(["비용", "인력"], ["121", "50.0", "40.0"], [], title="AI 도입 장애 요인(1+2+3순위)")
+        self.assertIn("AI 도입 장애 요인을 조사한 결과, 1순위부터 3순위 응답을 합친 기준으로 ", build_narrative(ranked))
+
+    def test_batchim_follows_the_word_before_a_note(self):
         self.assertTrue(has_batchim("출력(프린팅)"))
         self.assertFalse(has_batchim("발전/에너지"))
+        self.assertTrue(has_batchim("수도권(서울,인천,경기)"))
+        self.assertFalse(has_batchim("지사(사업장)"))
 
 
 if __name__ == "__main__":

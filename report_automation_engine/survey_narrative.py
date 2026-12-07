@@ -8,6 +8,9 @@ The 2025 report describes each result table in three kinds of bullets:
    타 분야 대비 높게 나타남"
 3. an interpretation paragraph written by the analyst (not generated here).
 
+A row label "장비제조-3D프린터 국내 제조" is cited as '3D프린터 국내 제조' when "장비제조" is a row of
+another banner group of the same table (a sub-category repeats its parent as a prefix).
+
 Only percentage tables are rewritten; narratives a user edited ("사용자 수정문") are kept.
 Every number in a generated sentence is a display value of the table itself.
 
@@ -34,16 +37,24 @@ DEFAULT_OPTIONS = {
     "min_gap_pp": 10.0,     # a row is "높게" when it beats the total by at least this many %p
     "max_ranked": 3,        # options listed after the top one
     "max_group_rows": 3,    # rows cited per group sentence
+    "group_labels": {},     # banner name -> wording, e.g. {"주력 사업(대분류)": "산업 유형"}
 }
 NARRATIVE_SOURCE = "실태조사 서식 분석문"
 NON_OPTION_LABELS = {"사례수", "계", "합계", "소계", "평균", "전체", "%", "N", "n", "명"}
 NOT_RANKED = {"무응답", "모름", "잘모름", "모르겠음", "모름/무응답", "dk/na", "dk", "na", "응답거절", "해당없음", "없음"}
 NOT_CITED_ROWS = {"기타"}
-_TRAILING_NOTE = re.compile(r"\s*\((중복응답|복수응답|단수응답|1순위|1\+2순위|1~3순위|\d+순위[^)]*)\)\s*$")
+_TRAILING_NOTE = re.compile(r"\s*\((중복응답|복수응답|단수응답|1순위|1\+2순위|1\+2\+3순위|1~3순위|\d+순위[^)]*)\)\s*$")
+# A header label that names a measure ("평균(%)", "%") rather than an answer option.
+_MEASURE_LABEL = re.compile(r"^(%|N|n|평균|합계|(평균|합계)?\s*\([^)]*\))$")
+_BARE_NUMBER = re.compile(r"^[\d.,]+$")
+_OPTION_CODE = re.compile(r"^\d{1,2}\)\s*")  # "01)자동차" -> "자동차"
 
 
 def has_batchim(text: str) -> bool:
-    cleaned = str(text).rstrip("'\"”’)]} ")
+    """Final consonant of the word the particle follows; a trailing "(...)" note is skipped."""
+    cleaned = str(text).rstrip("'\"”’ ")
+    cleaned = re.sub(r"\s*[(\[][^()\[\]]*[)\]]$", "", cleaned) or cleaned
+    cleaned = cleaned.rstrip(")]} ")
     if not cleaned:
         return False
     char = cleaned[-1]
@@ -79,12 +90,12 @@ def read_survey_table(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     labels = []
     for col in range(len(matrix[0])):
-        text = ""
-        for row in matrix[:header_rows]:
-            cell = row[col]
-            if not cell.get("covered_by") and str(cell.get("display_text") or "").strip():
-                text = str(cell["display_text"]).strip()
-        labels.append(text)
+        texts = [str(row[col].get("display_text") or "").strip() for row in matrix[:header_rows]
+                 if not row[col].get("covered_by") and str(row[col].get("display_text") or "").strip()]
+        # "공공 / 평균(%)" names the option by the upper label; the lower one is the measure.
+        named = [text for text in texts if not _MEASURE_LABEL.match(text.replace(" ", ""))]
+        labels.append(named[-1] if named and texts and _MEASURE_LABEL.match(texts[-1].replace(" ", ""))
+                      else (texts[-1] if texts else ""))
     count_col = next((i for i, label in enumerate(labels) if label.replace(" ", "").startswith("사례수")), None)
     total, groups, group = None, [], None
     for row in matrix[header_rows:]:
@@ -107,10 +118,13 @@ def read_survey_table(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             groups[-1]["rows"].append(entry)
     if total is None:
         return None
-    options = [(i, label) for i, label in enumerate(labels)
-               if i in total["values"] and i != count_col and label and label.replace(" ", "") not in NON_OPTION_LABELS]
+    options = [(i, _OPTION_CODE.sub("", label)) for i, label in enumerate(labels)
+               if i in total["values"] and i != count_col and label and label.replace(" ", "") not in NON_OPTION_LABELS
+               and not label.replace(" ", "").startswith(("평균", "합계"))]
     if not options:
         return None
+    if sum(1 for _, label in options if _BARE_NUMBER.match(label)) * 10 >= len(options) * 3:
+        return None  # raw answer values (".2", "100.000000") as columns: not a reportable distribution
     return {"options": options, "total": total, "groups": groups}
 
 
@@ -122,15 +136,17 @@ def subject_text(title: str) -> str:
     """Table title as the object of "조사한 결과": no answer-type note, no leading base note."""
     text = _TRAILING_NOTE.sub("", str(title or "")).strip()
     text = re.sub(r"^\([^)]*\)\s*", "", text)
+    text = re.sub(r"\s*-?\s*summary(\([^)]*\))?$", "", text, flags=re.I)
     return re.sub(r"\s+-\s+", " ", text).strip()
 
 
 def rank_basis(title: str) -> str:
-    match = re.search(r"\((1\+2|1~3|1)순위\)", str(title or ""))
+    match = re.search(r"\((1\+2\+3|1\+2|1~3|1)순위\)", str(title or ""))
     if not match:
         return ""
     return {"1": "1순위 기준으로 ", "1+2": "1순위와 2순위 응답을 합친 기준으로 ",
-            "1~3": "1순위부터 3순위 응답을 합친 기준으로 "}[match.group(1)]
+            "1~3": "1순위부터 3순위 응답을 합친 기준으로 ",
+            "1+2+3": "1순위부터 3순위 응답을 합친 기준으로 "}[match.group(1)]
 
 
 def target_text(base_label: str, n: Optional[float], options: Dict[str, Any]) -> str:
@@ -162,7 +178,10 @@ def ranking_sentence(survey: Dict[str, Any], title: str, base_label: str, option
     numeric = [(label, text, _number(text)) for label, text in items if _number(text) is not None]
     target = target_text(base_label, total["n"], options)
     subject = subject_text(title)
-    lead = f"{target} 대상으로 {subject}{josa(subject, '을', '를')} 조사한 결과, {rank_basis(title)}"
+    if subject.endswith("?"):  # a question as the title: quote it
+        lead = f"{target} 대상으로 '{subject}' 질문의 응답을 조사한 결과, {rank_basis(title)}"
+    else:
+        lead = f"{target} 대상으로 {subject}{josa(subject, '을', '를')} 조사한 결과, {rank_basis(title)}"
     if len(numeric) == 2:
         (a, at, _), (b, bt, _) = numeric
         return f"{lead}{q(a)}{josa(a, '이', '가')} {at}%, {q(b)}{josa(b, '이', '가')} {bt}%로 나타남"
@@ -177,6 +196,16 @@ def ranking_sentence(survey: Dict[str, Any], title: str, base_label: str, option
         sentence = sentence[:-len("나타남")] + "나타났으며, 다음으로 " + ", ".join(
             f"{q(label)}({text}%)" for label, text, _ in listed) + f" {tail} 나타남"
     return sentence
+
+
+def cited_label(label: str, survey: Dict[str, Any]) -> str:
+    """Drop a "parent-" prefix when the parent is a row label of the same table."""
+    parent, sep, rest = label.partition("-")
+    if sep and rest.strip():
+        parents = {row["label"] for group in survey["groups"] for row in group["rows"]}
+        if parent.strip() in parents:
+            return rest.strip()
+    return label
 
 
 def group_sentence(group: Dict[str, Any], survey: Dict[str, Any], options: Dict[str, Any]) -> str:
@@ -201,12 +230,13 @@ def group_sentence(group: Dict[str, Any], survey: Dict[str, Any], options: Dict[
     base = _number(total[col])
     cited = sorted((row for row in rows if (_number(row["values"].get(col)) or 0) - base >= options["min_gap_pp"]),
                    key=lambda row: -_number(row["values"][col]))[:options["max_group_rows"]]
-    parts = [f"{q(row['label'])}({row['values'][col]}%)" for row in cited]
+    labels = [cited_label(row["label"], survey) for row in cited]
+    parts = [f"{q(label)}({row['values'][col]}%)" for label, row in zip(labels, cited)]
     if len(parts) == 2:
-        where = f"{parts[0]}{josa(cited[0]['label'], '과', '와')} {parts[1]}"
+        where = f"{parts[0]}{josa(labels[0], '과', '와')} {parts[1]}"
     else:
         where = ", ".join(parts)
-    name = group["name"]
+    name = (options.get("group_labels") or {}).get(group["name"], group["name"])
     other = "타 분야" if name.endswith("분야") else "타 유형" if name.endswith(("기술", "유형", "방법")) else "다른 집단"
     return f"{name}별로 살펴보면, {q(option)} 응답이 {where}에서 {other} 대비 높게 나타남"
 
@@ -248,10 +278,13 @@ def main() -> None:
     parser.add_argument("--population", default=DEFAULT_OPTIONS["population"])
     parser.add_argument("--min-group-n", type=int, default=DEFAULT_OPTIONS["min_group_n"])
     parser.add_argument("--min-gap-pp", type=float, default=DEFAULT_OPTIONS["min_gap_pp"])
+    parser.add_argument("--group-label", action="append", default=[], metavar="BANNER=WORDING",
+                        help='Wording for a banner group, e.g. "주력 사업(대분류)=산업 유형".')
     args = parser.parse_args()
+    group_labels = dict(item.split("=", 1) for item in args.group_label)
     package = json.loads(Path(args.package).read_text(encoding="utf-8"))
     counts = apply_survey_narratives(package, {"population": args.population, "min_group_n": args.min_group_n,
-                                               "min_gap_pp": args.min_gap_pp})
+                                               "min_gap_pp": args.min_gap_pp, "group_labels": group_labels})
     Path(args.output).write_text(json.dumps(package, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(counts, ensure_ascii=False))
 
