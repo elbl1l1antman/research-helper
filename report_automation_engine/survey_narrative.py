@@ -46,7 +46,7 @@ NOT_CITED_ROWS = {"기타"}
 _TRAILING_NOTE = re.compile(r"\s*\((중복응답|복수응답|단수응답|1순위|1\+2순위|1\+2\+3순위|1~3순위|\d+순위[^)]*)\)\s*$")
 # A header label that names a measure ("평균(%)", "%") rather than an answer option.
 _MEASURE_LABEL = re.compile(r"^(%|N|n|평균|합계|(평균|합계)?\s*\([^)]*\))$")
-_BARE_NUMBER = re.compile(r"^[\d.,]+$")
+_BARE_NUMBER = re.compile(r"^[\d.,]+\s*%?$")  # raw answer values such as ".2", "100.000", "2%"
 _OPTION_CODE = re.compile(r"^\d{1,2}\)\s*")  # "01)자동차" -> "자동차"
 
 

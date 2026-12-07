@@ -101,6 +101,8 @@ class SurveyNarrativeTests(unittest.TestCase):
     def test_raw_value_columns_and_question_titles(self):
         raw = survey_table(["0원", ".1", ".2", "3억원"], ["373", "7.0", "7.2", "5.4", "5.1"], [], title="총 매출액")
         self.assertEqual(build_narrative(raw), "")
+        shares = survey_table(["0%", "100%", ".08", "2%"], ["20", "50.0", "40.0", "5.0", "5.0"], [], title="매출비중 - 기타")
+        self.assertEqual(build_narrative(shares), "")
         question = survey_table(["예", "아니오"], ["373", "35.7", "64.3"], [],
                                 title="데이터를 수집·관리하고 있습니까?")
         self.assertIn("대상으로 '데이터를 수집·관리하고 있습니까?' 질문의 응답을 조사한 결과, ", build_narrative(question))
