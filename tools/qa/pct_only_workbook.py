@@ -10,6 +10,7 @@ whose only row is "DK 분류 안됨". --rename-banner OLD=NEW renames a group ("
 --strip-row-prefix writes "장비제조-3D프린터 국내 제조" as "3D프린터 국내 제조" when "장비제조" is a row of
 another group in the same block. With --single-header, blocks whose second header row is "사례수" plus one
 repeated measure ("평균(%)") also lose that row.
+Number formats that hide the leading zero ("####.0" shows 0.5 as ".5") get one ("###0.0").
 
 Usage: pct_only_workbook.py <TableN.xlsx> <out.xlsx> [--sheet Sheet1] [--keep-total] [--plain-counts]
        [--drop-banner NAME ...] [--rename-banner OLD=NEW ...] [--strip-row-prefix]
@@ -51,6 +52,12 @@ for rng in src.merged_cells.ranges:
     for r in range(rng.min_row, rng.max_row + 1):
         for c in range(rng.min_col, rng.max_col + 1):
             merged_anchor[(r, c)] = (rng.min_row, rng.min_col)
+
+
+def with_leading_zero(fmt):
+    """'####.0' / '#,###.0' -> '###0.0' / '#,##0.0' so 0.5 is not shown as '.5'."""
+    return ";".join(re.sub(r"#(?=\.)", "0", part) if re.search(r"#\.", part) and not re.search(r"0\.", part)
+                    else part for part in str(fmt).split(";"))
 
 
 def text(r, c):
@@ -122,12 +129,19 @@ for start, end in blocks:
                 value = int(re.sub(r"[^\d]", "", value))
             target = out.cell(orow, new_c, value)
             if cell.has_style:
-                target.number_format = "#,##0" if sample and args.plain_counts else cell.number_format
+                target.number_format = "#,##0" if sample and args.plain_counts else with_leading_zero(cell.number_format)
                 target.font = copy(cell.font)
                 target.alignment = copy(cell.alignment)
-    # Keep merges that sit wholly in the label columns (A:C) of this block.
+    # Two header rows with 사례수 only on the lower one: 사례수 spans both, no blank box above it.
+    if (not collapse_head and head in row_map and start + 1 in row_map and not text(start + 1, 3)
+            and text(head, 3) == "사례수" and (start + 1, 3) not in merged_anchor and (head, 3) not in merged_anchor):
+        out.cell(row_map[start + 1], 3).value = "사례수"
+        out.cell(row_map[head], 3).value = None
+        out.merge_cells(start_row=row_map[start + 1], end_row=row_map[head], start_column=3, end_column=3)
+    # Keep merges that sit wholly in the label columns (A:C) of this block; blocks whose columns are copied
+    # one-to-one also keep their header merges ("합계" over "평균(명) | 합계(명)").
     for rng in src.merged_cells.ranges:
-        if start <= rng.min_row and rng.max_row < end and rng.max_col <= 3:
+        if start <= rng.min_row and rng.max_row < end and (rng.max_col <= 3 or not paired):
             kept = [v for k, v in row_map.items() if rng.min_row <= k <= rng.max_row]
             if not kept:  # every row of the merge was dropped
                 continue

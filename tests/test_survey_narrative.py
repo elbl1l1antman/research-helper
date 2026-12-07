@@ -89,6 +89,25 @@ class SurveyNarrativeTests(unittest.TestCase):
         self.assertEqual(lines[1], "세부 산업 유형별로 살펴보면, '2000년 이전' 응답이 '3D프린터 국내 제조'(25.5%)에서 "
                                    "타 유형 대비 높게 나타남")
 
+    def test_category_banners_with_subtotals_read_as_one_dimension(self):
+        table = survey_table(
+            ["국내", "해외"], ["373", "60.0", "40.0"],
+            [("장비제조", "소계", ["123", "42.0", "58.0"]),
+             ("장비제조", "3D프린터 국내 제조", ["47", "80.0", "20.0"]),
+             ("장비제조", "3D프린터 외산 유통", ["69", "20.0", "80.0"]),
+             ("서비스", "소계", ["201", "75.0", "25.0"]),
+             ("서비스", "출력지원 서비스", ["142", "78.0", "22.0"]),
+             ("주력 사업(장비)", "국산 제조", ["49", "55.0", "45.0"]),
+             ("주력 사업(장비)", "외산 유통", ["74", "30.0", "70.0"])],
+            title="주요 판매처")
+        options = {"population": "3D프린팅 공급기업", "subtotal_group": "산업 유형", "detail_group": "세부 산업 유형",
+                   "group_labels": {"주력 사업(장비)": "장비 사업 유형"}}
+        lines = build_narrative(table, options).split("\n")
+        self.assertEqual(lines[1:], [
+            "산업 유형별로 살펴보면, '해외' 응답이 '장비제조'(58.0%)에서 타 유형 대비 높게 나타남",
+            "세부 산업 유형별로 살펴보면, '해외' 응답이 '3D프린터 외산 유통'(80.0%)에서 타 유형 대비 높게 나타남",
+            "장비 사업 유형별로 살펴보면, '해외' 응답이 '외산 유통'(70.0%)에서 타 유형 대비 높게 나타남"])
+
     def test_mean_share_tables_name_options_by_the_upper_header(self):
         table = survey_table(["공공 (B to G)", "민간 (B to B, B to C)"], ["373", "30.6", "69.4"], [],
                              title="2025년 매출액 수요처별 비중")
@@ -111,6 +130,32 @@ class SurveyNarrativeTests(unittest.TestCase):
         self.assertIn("수요 산업별 비중을 조사한 결과, '자동차'가 1.5%, '우주/항공'이 1.1%로 나타남", build_narrative(coded))
         ranked = survey_table(["비용", "인력"], ["121", "50.0", "40.0"], [], title="AI 도입 장애 요인(1+2+3순위)")
         self.assertIn("AI 도입 장애 요인을 조사한 결과, 1순위부터 3순위 응답을 합친 기준으로 ", build_narrative(ranked))
+
+    def test_amount_tables_report_the_mean_and_rank_columns(self):
+        table = survey_table(["합계", "", "초급", "", "고급", ""], ["373", "4.9", "1820", "0.5", "202", "2.3", "847"],
+                             [("장비제조", "소계", ["123", "7.5", "918", "1.1", "137", "2.8", "339"]),
+                              ("장비제조", "3D프린터 국내 제조", ["47", "7.2", "338", "0.5", "25", "3.4", "162"]),
+                              ("서비스", "소계", ["201", "2.9", "580", "0.3", "60", "1.5", "300"]),
+                              ("서비스", "출력지원 서비스", ["142", "2.5", "355", "0.2", "28", "1.2", "170"])],
+                             title="2025년 3D프린팅 전문인력 수", unit="명")
+        table["matrix"].insert(1, [cell("blank", "", covered_by="A1"), cell("blank", "", covered_by="A1"),
+                                   cell("banner_horizontal", "사례수")]
+                               + [cell("banner_horizontal", m) for m in ["평균(명)", "합계(명)"] * 3])
+        table["matrix"][0][2]["display_text"] = ""
+        options = {"population": "3D프린팅 공급기업", "subtotal_group": "산업 유형", "amount_tables": True}
+        self.assertEqual(build_narrative(table), "")  # opt-in
+        self.assertEqual(build_narrative(table, options).split("\n"), [
+            "3D프린팅 공급기업(373개)을 대상으로 2025년 3D프린팅 전문인력 수를 조사한 결과, 평균 4.9명으로 나타났으며, "
+            "'고급'이 2.3명으로 가장 높고, 다음으로 '초급'(0.5명) 순으로 나타남",
+            "산업 유형별로 살펴보면, 평균은 '장비제조'(7.5명)가 가장 높았으며, '서비스'(2.9명) 순으로 나타남"])
+
+    def test_raw_value_tables_can_lose_the_launcher_text(self):
+        raw = survey_table(["0원", ".1", ".2", "3억원"], ["373", "7.0", "7.2", "5.4", "5.1"], [], title="총 매출액")
+        package = {"tables": [raw], "sections": [
+            {"table_key": "T1", "narrative_final": "총 매출액은 '.1'이 7.2%로 가장 높게 나타남", "narrative_source": "최종 사용문"}]}
+        self.assertEqual(apply_survey_narratives(package)["skipped"], 1)
+        self.assertEqual(apply_survey_narratives(package, {"drop_raw_value_text": True})["cleared"], 1)
+        self.assertEqual(package["sections"][0]["narrative_final"], "")
 
     def test_batchim_follows_the_word_before_a_note(self):
         self.assertTrue(has_batchim("출력(프린팅)"))

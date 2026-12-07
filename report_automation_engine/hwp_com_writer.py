@@ -2017,7 +2017,11 @@ def compact_row_heights(table, style_config):
             available = sum(widths[first:first + cell["colspan"]]) / 100 - horizontal
             if available <= 0:
                 raise ValueError("셀 너비가 여백보다 작습니다.")
-            lines = max(1, math.ceil(_text_units(cell.get("display_text", "")) * font_size / available))
+            # Hancom spaces are about 0.3 em, narrower than the 0.55 em _text_units assumes; counting them
+            # at full estimate doubled rows like "3D프린터 국내 제조" that print on one line.
+            text = str(cell.get("display_text", ""))
+            units = _text_units(text) - 0.25 * text.count(" ")
+            lines = max(1, math.ceil(units * font_size / available))
             height = lines * font_size * spacing + vertical
             if cell["rowspan"] == 1:
                 heights[row_index] = max(heights[row_index], height)

@@ -10,8 +10,12 @@ The 2025 report describes each result table in three kinds of bullets:
 
 A row label "장비제조-3D프린터 국내 제조" is cited as '3D프린터 국내 제조' when "장비제조" is a row of
 another banner group of the same table (a sub-category repeats its parent as a prefix).
+Banner groups that open with a "소계" row ("■ 장비제조 | 소계, 3D프린터 국내 제조, ...") are categories of one
+dimension: their 소계 rows are cited by the category name under "subtotal_group", the other rows under
+"detail_group" (supplier tables: 산업 유형 / 세부 산업 유형).
 
-Only percentage tables are rewritten; narratives a user edited ("사용자 수정문") are kept.
+Only percentage tables are rewritten (with "amount_tables", also 명/억원 mean and sum tables); narratives a user
+edited ("사용자 수정문") are kept.
 Every number in a generated sentence is a display value of the table itself.
 
 Usage: python -m report_automation_engine.survey_narrative <package.json> --output <out.json>
@@ -38,11 +42,16 @@ DEFAULT_OPTIONS = {
     "max_ranked": 3,        # options listed after the top one
     "max_group_rows": 3,    # rows cited per group sentence
     "group_labels": {},     # banner name -> wording, e.g. {"주력 사업(대분류)": "산업 유형"}
+    "subtotal_group": "대분류",   # wording for the 소계 rows of category banners
+    "detail_group": "세부 분류",  # wording for the rows under them
+    "amount_tables": False,  # also write 명/억원 mean and sum tables (amount_narrative)
+    "drop_raw_value_text": False,  # clear the launcher text of raw-value tables (it quotes '.2', '100.000')
 }
 NARRATIVE_SOURCE = "실태조사 서식 분석문"
 NON_OPTION_LABELS = {"사례수", "계", "합계", "소계", "평균", "전체", "%", "N", "n", "명"}
 NOT_RANKED = {"무응답", "모름", "잘모름", "모르겠음", "모름/무응답", "dk/na", "dk", "na", "응답거절", "해당없음", "없음"}
 NOT_CITED_ROWS = {"기타"}
+AMOUNT_UNITS = {"명", "억원", "백만원"}  # mean/sum tables written by amount_narrative
 _TRAILING_NOTE = re.compile(r"\s*\((중복응답|복수응답|단수응답|1순위|1\+2순위|1\+2\+3순위|1~3순위|\d+순위[^)]*)\)\s*$")
 # A header label that names a measure ("평균(%)", "%") rather than an answer option.
 _MEASURE_LABEL = re.compile(r"^(%|N|n|평균|합계|(평균|합계)?\s*\([^)]*\))$")
@@ -82,20 +91,22 @@ def _number(text: Any) -> Optional[float]:
         return None
 
 
-def read_survey_table(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def read_survey_table(table: Dict[str, Any], amounts: bool = False, allow_raw: bool = False) -> Optional[Dict[str, Any]]:
     """Return options, the total row and banner groups of a cross table, or None."""
     matrix = table.get("matrix") or []
     header_rows = next((i for i, row in enumerate(matrix) if any(c.get("role") == "value" for c in row)), 0)
     if not header_rows:
         return None
-    labels = []
+    labels, measures = [], []
     for col in range(len(matrix[0])):
         texts = [str(row[col].get("display_text") or "").strip() for row in matrix[:header_rows]
                  if not row[col].get("covered_by") and str(row[col].get("display_text") or "").strip()]
         # "공공 / 평균(%)" names the option by the upper label; the lower one is the measure.
         named = [text for text in texts if not _MEASURE_LABEL.match(text.replace(" ", ""))]
-        labels.append(named[-1] if named and texts and _MEASURE_LABEL.match(texts[-1].replace(" ", ""))
-                      else (texts[-1] if texts else ""))
+        # "합계 / 평균(명)": both look like measures, the upper one names the column.
+        measured = len(texts) >= 2 and bool(_MEASURE_LABEL.match(texts[-1].replace(" ", "")))
+        labels.append((named[-1] if named else texts[-2]) if measured else (texts[-1] if texts else ""))
+        measures.append(texts[-1].replace(" ", "") if measured else "")
     count_col = next((i for i, label in enumerate(labels) if label.replace(" ", "").startswith("사례수")), None)
     total, groups, group = None, [], None
     for row in matrix[header_rows:]:
@@ -118,14 +129,30 @@ def read_survey_table(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             groups[-1]["rows"].append(entry)
     if total is None:
         return None
+    if amounts:  # 명/억원 tables: every labelled value column, with its measure ("평균(명)", "합계(명)")
+        columns = [(i, _OPTION_CODE.sub("", label), measures[i]) for i, label in enumerate(labels)
+                   if i in total["values"] and i != count_col and label]
+        return {"columns": columns, "total": total, "groups": groups} if columns else None
     options = [(i, _OPTION_CODE.sub("", label)) for i, label in enumerate(labels)
                if i in total["values"] and i != count_col and label and label.replace(" ", "") not in NON_OPTION_LABELS
                and not label.replace(" ", "").startswith(("평균", "합계"))]
     if not options:
         return None
-    if sum(1 for _, label in options if _BARE_NUMBER.match(label)) * 10 >= len(options) * 3:
+    if not allow_raw and is_raw_value_columns(options):
         return None  # raw answer values (".2", "100.000000") as columns: not a reportable distribution
     return {"options": options, "total": total, "groups": groups}
+
+
+def is_raw_value_columns(options: List[Tuple[int, str]]) -> bool:
+    return sum(1 for _, label in options if _BARE_NUMBER.match(label)) * 10 >= len(options) * 3
+
+
+def is_raw_value_table(table: Dict[str, Any]) -> bool:
+    """A % table whose columns are raw answer values (".2", "100.000", "2%") rather than answer options."""
+    if str(table.get("unit") or "").strip() != "%":
+        return False
+    survey = read_survey_table(table, allow_raw=True)
+    return survey is not None and is_raw_value_columns(survey["options"])
 
 
 def not_ranked(label: str) -> bool:
@@ -241,27 +268,101 @@ def group_sentence(group: Dict[str, Any], survey: Dict[str, Any], options: Dict[
     return f"{name}별로 살펴보면, {q(option)} 응답이 {where}에서 {other} 대비 높게 나타남"
 
 
+def regroup_subtotals(groups: List[Dict[str, Any]], options: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Merge category banners ("■ 장비제조 | 소계, ...") into one group of 소계 rows and one of detail rows."""
+    if not any(row["label"] == "소계" for group in groups for row in group["rows"]):
+        return groups
+    top = {"name": options["subtotal_group"], "rows": []}
+    detail = {"name": options["detail_group"], "rows": []}
+    rest = []
+    for group in groups:
+        if not any(row["label"] == "소계" for row in group["rows"]):
+            rest.append(group)
+            continue
+        top["rows"] += [{**row, "label": group["name"]} for row in group["rows"] if row["label"] == "소계"]
+        detail["rows"] += [row for row in group["rows"] if row["label"] != "소계"]
+    return [group for group in (top, detail) if group["rows"]] + rest
+
+
+def amount_narrative(table: Dict[str, Any], options: Dict[str, Any]) -> str:
+    """명/억원 tables in the 2025 wording: "… 조사한 결과, 평균 4.9명으로 나타났으며, '고급'이 2.3명으로 가장 높고,
+    다음으로 '중급'(2.1명), '초급'(0.5명) 순으로 나타남", then the 산업 유형 ranking of the overall figure."""
+    unit = str(table.get("unit") or "").strip()
+    survey = read_survey_table(table, amounts=True)
+    if survey is None:
+        return ""
+    title = str(table.get("title") or "")
+    stat = "합계" if re.search(r"합계\)?\s*$", title) else "평균"
+    columns = survey["columns"]
+    if any(measure for _, _, measure in columns):  # "평균(명) | 합계(명)" pairs: keep the columns of one measure
+        columns = [col for col in columns if col[2].startswith(stat)]
+    overall = next((col for col in columns if re.match(r"^(\[합계\]|합계|계$)", col[1].replace(" ", ""))), None)
+    items = [col for col in columns if col is not overall and not col[1].startswith("[")
+             and _number(survey["total"]["values"].get(col[0])) is not None]
+    if not items and overall is None:
+        return ""
+    target = target_text(table.get("base_label", ""), survey["total"]["n"], options)
+    subject = subject_text(title)
+    lead = f"{target} 대상으로 {subject}{josa(subject, '을', '를')} 조사한 결과, "
+    if overall is not None:
+        value = survey["total"]["values"][overall[0]]
+        lead += f"{stat} {value}{unit}으로 나타났으며, " if items else f"{stat} {value}{unit}으로 나타남"
+    sentence = lead
+    ranked = sorted(items, key=lambda col: -_number(survey["total"]["values"][col[0]]))
+    if ranked:
+        top, rest = ranked[0], [col for col in ranked[1:] if _number(survey["total"]["values"][col[0]]) > 0]
+        top_value = survey["total"]["values"][top[0]]
+        sentence += f"{q(top[1])}{josa(top[1], '이', '가')} {top_value}{unit}으로 가장 높"
+        if rest:
+            listed = rest[:options["max_ranked"]]
+            tail = "등의 순으로" if len(rest) > len(listed) else "순으로"
+            sentence += "고, 다음으로 " + ", ".join(f"{q(label)}({survey['total']['values'][i]}{unit})"
+                                                for i, label, _ in listed) + f" {tail} 나타남"
+        else:
+            sentence += "게 나타남"
+    lines = [sentence]
+    category = regroup_subtotals(survey["groups"], options)
+    if overall is not None and category and category[0]["name"] == options["subtotal_group"]:
+        rows = sorted((row for row in category[0]["rows"] if _number(row["values"].get(overall[0])) is not None),
+                      key=lambda row: -_number(row["values"][overall[0]]))
+        if len(rows) >= 2:
+            first, others = rows[0], rows[1:]
+            lines.append(f"{options['subtotal_group']}별로 살펴보면, {stat}{josa(stat, '은', '는')} {q(first['label'])}"
+                         f"({first['values'][overall[0]]}{unit}){josa(first['label'], '이', '가')} 가장 높았으며, "
+                         + ", ".join(f"{q(row['label'])}({row['values'][overall[0]]}{unit})" for row in others)
+                         + " 순으로 나타남")
+    return "\n".join(lines)
+
+
 def build_narrative(table: Dict[str, Any], options: Dict[str, Any] | None = None) -> str:
     options = {**DEFAULT_OPTIONS, **(options or {})}
-    if str(table.get("unit") or "").strip() != "%":
+    unit = str(table.get("unit") or "").strip()
+    if unit in AMOUNT_UNITS and options["amount_tables"]:
+        return amount_narrative(table, options)
+    if unit != "%":
         return ""
     survey = read_survey_table(table)
     if survey is None:
         return ""
     lines = [ranking_sentence(survey, table.get("title", ""), table.get("base_label", ""), options)]
-    lines += [group_sentence(group, survey, options) for group in survey["groups"]]
+    lines += [group_sentence(group, survey, options) for group in regroup_subtotals(survey["groups"], options)]
     return "\n".join(line for line in lines if line)
 
 
 def apply_survey_narratives(package: Dict[str, Any], options: Dict[str, Any] | None = None) -> Dict[str, int]:
     tables = {table["table_key"]: table for table in package.get("tables", [])}
-    counts = {"rewritten": 0, "kept_user_text": 0, "skipped": 0}
+    options = {**DEFAULT_OPTIONS, **(options or {})}
+    counts = {"rewritten": 0, "kept_user_text": 0, "skipped": 0, "cleared": 0}
     for section in package.get("sections", []):
         if section.get("narrative_source") == "사용자 수정문":
             counts["kept_user_text"] += 1
             continue
         table = tables.get(section.get("table_key"))
         narrative = build_narrative(table, options) if table else ""
+        if not narrative and table and options["drop_raw_value_text"] and is_raw_value_table(table):
+            section.update(narrative_final="", narrative_blocks=[], narrative_source=NARRATIVE_SOURCE, summary="")
+            counts["cleared"] += 1
+            continue
         if not narrative:
             counts["skipped"] += 1
             continue
@@ -280,11 +381,21 @@ def main() -> None:
     parser.add_argument("--min-gap-pp", type=float, default=DEFAULT_OPTIONS["min_gap_pp"])
     parser.add_argument("--group-label", action="append", default=[], metavar="BANNER=WORDING",
                         help='Wording for a banner group, e.g. "주력 사업(대분류)=산업 유형".')
+    parser.add_argument("--subtotal-group", default=DEFAULT_OPTIONS["subtotal_group"],
+                        help="Wording for the 소계 rows of category banners, e.g. 산업 유형.")
+    parser.add_argument("--detail-group", default=DEFAULT_OPTIONS["detail_group"],
+                        help="Wording for the rows under category banners, e.g. 세부 산업 유형.")
+    parser.add_argument("--amount-tables", action="store_true", help="Also write 명/억원 mean and sum tables.")
+    parser.add_argument("--drop-raw-value-text", action="store_true",
+                        help="Leave raw-value tables without text instead of keeping the launcher sentence.")
     args = parser.parse_args()
     group_labels = dict(item.split("=", 1) for item in args.group_label)
     package = json.loads(Path(args.package).read_text(encoding="utf-8"))
     counts = apply_survey_narratives(package, {"population": args.population, "min_group_n": args.min_group_n,
-                                               "min_gap_pp": args.min_gap_pp, "group_labels": group_labels})
+                                               "min_gap_pp": args.min_gap_pp, "group_labels": group_labels,
+                                               "subtotal_group": args.subtotal_group, "detail_group": args.detail_group,
+                                               "amount_tables": args.amount_tables,
+                                               "drop_raw_value_text": args.drop_raw_value_text})
     Path(args.output).write_text(json.dumps(package, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(counts, ensure_ascii=False))
 

@@ -95,6 +95,30 @@ report_automation_launcher\bin\ReportAutomationLauncher.exe --workbook outputs\3
 # writer: --style-config report_automation_engine\config\hwp_style_3dprinting_supply.json
 ```
 
+### 보고서 사용본 (자체 수정 집계표, 2026-12-07)
+
+`TABLE_..._공급사_261207_정리본_배너변환_보고서사용.xlsx`는 INDEX 시트에 '실사용' 표 79개만 남기고, 배너를
+2025처럼 "■ 장비제조 | 소계, 3D프린터 국내 제조 …"로 바꾼 집계표다. 배너 이름 변경·접두어 제거가 필요 없다.
+
+- `pct_only_workbook.py`: 0을 숨기는 숫자 서식("####.0" → ".5")에 0을 붙인다. N/% 쌍이 아닌 표는 머리행 병합
+  ("합계" ↔ "평균(명) | 합계(명)")을 그대로 옮기고, 아래 줄에만 있는 "사례수"는 두 줄 병합으로 올린다.
+- `survey_narrative.py`:
+  - `--subtotal-group`/`--detail-group`: 소계 행은 "산업 유형별로…'장비제조'", 나머지 행은 "세부 산업 유형별로…"로 쓴다.
+  - `--amount-tables`: 명·억원 평균/합계 표도 "평균 4.9명으로 나타났으며, '고급'이 2.3명으로 가장 높고…"로 쓴다.
+  - `--drop-raw-value-text`: 원값 분포 표(매출액·R&D 원값)는 런처 문장('.2'·'100.000' 인용)을 지운다.
+- writer: Excel 붙여넣기 행 높이 추정에서 공백 폭을 줄였다("3D프린터 국내 제조" 행이 2줄 높이로 잡히던 문제).
+
+```powershell
+.venv\Scripts\python.exe tools\qa\pct_only_workbook.py <보고서사용.xlsx> outputs\3dp_2026_supply_report\supply_report_pct.xlsx --plain-counts --single-header
+# 런처로 package 생성 후(단위는 원본 package에서)
+.venv\Scripts\python.exe -m report_automation_engine.survey_narrative <package> --output <package_narr> --population "3D프린팅 공급기업" `
+  --subtotal-group "산업 유형" --detail-group "세부 산업 유형" --group-label "주력 사업(장비)=장비 사업 유형" --amount-tables --drop-raw-value-text
+```
+
+검증(2026-12-07, 로컬): 79개 절·224개 표, 오류 0, numcheck 20,961개 값 불일치·누락 0. 문장 재작성 74,
+런처 문장 유지 1(T0001), 원값 분포 표 4개(T0030·T0031·T0033·T0043)는 문장 없음 — 직접 작성해야 한다.
+첫 실행은 T0060 스타일 단계에서 `TableRightCell` COM 실패로 멈췄고, 같은 `--recovery`로 이어서 완료했다.
+
 ## 2025와 아직 다른 점
 
 - `header_break_hints`: 열보다 긴 머리행 보기명을 "(", "_" 앞, "/" 뒤, 띄어쓰기에서 직접 줄을 나눈다
