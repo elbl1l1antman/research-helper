@@ -19,6 +19,9 @@ except ImportError:
     from survey_chart_style import REVIEW_CHART_PREFIX, survey_chart_plan, validate_local_deck, write_chart_review
 
 
+HELD_SLOT_LINES = 10  # blank lines that give a held chart slot visible height
+
+
 @contextmanager
 def _powerpoint_deck(deck):
     from win32com.client import DispatchEx
@@ -199,7 +202,8 @@ def insert_figure(hwp, title, prefix, emf, report, body_width):
     action.GetDefault('CellBorderFill', border.HSet)
     for target in (border, border.SelCellsBorderFill):
         for side in ('Left', 'Right', 'Top', 'Bottom'):
-            set_parameter_item(target, 'BorderType' + side, hwp.HwpLineType('None'))
+            # A held slot keeps a dashed box ('Dot' is Hancom's dash, see HWP_LINE_NAMES) so it reads as a chart placeholder.
+            set_parameter_item(target, 'BorderType' + side, hwp.HwpLineType('None' if emf else 'Dot'))
     if not action.Execute('CellBorderFill', border.HSet):
         raise RuntimeError('CellBorderFill')
     run_action(hwp, 'Cancel', report, 'chart')
@@ -231,10 +235,13 @@ def insert_figure(hwp, title, prefix, emf, report, body_width):
     props.TreatAsChar, props.AffectsLine, props.NumberingType = 1, 1, 1
     if not action.Execute('TablePropertyDialog', props.HSet):
         raise RuntimeError('차트 표를 글자처럼 취급하는 설정을 적용하지 못했습니다.')
-    if emf:
-        run_action(hwp, 'Cancel', report, 'chart')
-        if not hwp.SetPosBySet(cell) or not same_hwp_control(hwp.ParentCtrl, control):
-            raise RuntimeError('차트 표의 셀로 돌아오지 못했습니다.')
+    run_action(hwp, 'Cancel', report, 'chart')
+    if not hwp.SetPosBySet(cell) or not same_hwp_control(hwp.ParentCtrl, control):
+        raise RuntimeError('차트 표의 셀로 돌아오지 못했습니다.')
+    if not emf:
+        for _ in range(HELD_SLOT_LINES):
+            checked('BreakPara')
+    else:
         # InsertPicture preserves EMF; the interactive PasteSpecial route converts it to WMF.
         picture = hwp.InsertPicture(str(emf), True, 0)
         if not picture or picture.CtrlID.strip() != 'gso':

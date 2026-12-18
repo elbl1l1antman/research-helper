@@ -230,6 +230,10 @@ Private Function ReportAutomation_NormalizeAnalysisTitle(ByVal titleText As Stri
         pos = InStr(1, text, CStr(marker), vbTextCompare)
         If pos > 1 Then
             text = ReportAutomation_CleanText(Left$(text, pos - 1))
+            ' "창간연도(단위: %)", "기사 - 전체"처럼 잘린 뒤 남는 여는 괄호·구분자를 지운다.
+            Do While Len(text) > 0 And InStr(1, "([<-·:,/ ", Right$(text, 1), vbBinaryCompare) > 0
+                text = Left$(text, Len(text) - 1)
+            Loop
             Exit For
         End If
     Next marker
