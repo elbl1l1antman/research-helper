@@ -2,8 +2,8 @@
 and Hancom process after N sections, rerun the same command and confirm it resumes.
 
 Usage:
-  resume_test.py <package_prefix> <out_dir> [--kill-after 5] [--max-sections 12]
-  resume_test.py <package_prefix> <out_dir> --continue   # rerun only (finish an existing recovery)
+  resume_check.py <package_prefix> <out_dir> [--kill-after 5] [--max-sections 12]
+  resume_check.py <package_prefix> <out_dir> --continue   # rerun only (finish an existing recovery)
 
 <package_prefix> is the path before "_report_package.json"; the matching
 _preflight_report.json and _hwp_style_config.json must sit next to it.

@@ -199,7 +199,7 @@ def build_entity(entity_id: str, entity_name: str, row: Dict[str, Any], mapping:
                 "slot": idx,
                 "label": clean(slot.get("label")) or column,
                 "value": parsed,
-                "display_value": format_value(parsed, clean(slot.get("unit")), int(slot.get("decimals") or 1)),
+                "display_value": format_value(parsed, clean(slot.get("unit")), int(slot["decimals"]) if slot.get("decimals") not in (None, "") else 1),
                 "unit": clean(slot.get("unit")),
                 "column": column,
             }
