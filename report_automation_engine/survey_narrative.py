@@ -2,9 +2,9 @@
 
 The 2025 report describes each result table in three kinds of bullets:
 
-1. the overall ranking: "3D프린팅 활용기업(827개)을 대상으로 주로 활용하는 소재를 조사한 결과,
-   '플라스틱'이 92.4%로 가장 높게 나타났으며, 다음으로 '금속'(9.2%), ... 순으로 나타남"
-2. per banner group: "주 사업분야별로 살펴보면, '금속' 응답이 '우주/항공'(18.5%)과 '국방/방산'(17.2%)에서
+1. the overall ranking: "3D프린팅 활용기업(500개)을 대상으로 주로 활용하는 소재를 조사한 결과,
+   '플라스틱'이 90.0%로 가장 높게 나타났으며, 다음으로 '금속'(12.0%), ... 순으로 나타남"
+2. per banner group: "주 사업분야별로 살펴보면, '금속' 응답이 '우주/항공'(30.0%)과 '국방/방산'(25.0%)에서
    타 분야 대비 높게 나타남"
 3. an interpretation paragraph written by the analyst (not generated here).
 

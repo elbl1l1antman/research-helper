@@ -29,7 +29,7 @@ parser.add_argument("--sheet", default="Sheet1")
 parser.add_argument("--keep-total", action="store_true", help="Keep the trailing 계 column.")
 parser.add_argument("--single-header", action="store_true",
                     help="Drop the '사례수 | % | %' row of collapsed blocks; 사례수 moves onto the banner row.")
-parser.add_argument("--plain-counts", action="store_true", help="Write '(820)' sample counts as numbers (820).")
+parser.add_argument("--plain-counts", action="store_true", help="Write '(500)' sample counts as numbers (500).")
 parser.add_argument("--drop-banner", action="append", default=[], metavar="NAME",
                     help="Drop the rows of this banner group (label without the leading ■).")
 parser.add_argument("--rename-banner", action="append", default=[], metavar="OLD=NEW")

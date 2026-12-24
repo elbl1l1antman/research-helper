@@ -31,7 +31,7 @@ class HwpStyleConfigTests(unittest.TestCase):
     def test_total_row_uses_total_style_only_when_configured(self):
         matrix = [
             [{"role": "banner_vertical", "display_text": "■ 전체", "covered_by": ""}, {"role": "blank", "covered_by": "A4"},
-             {"role": "value", "display_text": "(820)", "covered_by": ""}],
+             {"role": "value", "display_text": "(500)", "covered_by": ""}],
             [{"role": "banner_vertical", "display_text": "주 사업분야", "covered_by": ""},
              {"role": "stub", "display_text": "전체 매출", "covered_by": ""}, {"role": "value", "display_text": "1", "covered_by": ""}],
         ]
