@@ -1,7 +1,5 @@
 # HWPX 서식 재현 및 실제 보고서 검수 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 사용자가 지정한 보고서 서식을 실제 집계표의 역할과 병합 구조에 맞춰 적용하고, 저장된 HWPX에서 설정값과 모양을 확인한다.
 
 **Architecture:** 역설계 관찰, 현재 구현, 원하는 결과를 분리한다. 기존 `report_package`의 논리 좌표와 표시값을 그대로 사용한다. 사용자가 저장하는 프리셋에서 서식을 한 번 결정한 뒤 두 표 삽입 경로에 공통 적용한다.

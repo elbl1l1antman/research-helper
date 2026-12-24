@@ -21,7 +21,43 @@ preflight_report.json
 hwp_writer_report.json
 *_hwp_writer_report.json
 
+# Source data, statistics tables and example files never go to Git, whatever their format.
+/data/
+/raw/
+/samples/
+/examples/
+원자료/
+통계표/
+집계표/
+예시/
+예시파일/
+
+# Personal Claude instructions stay local.
+CLAUDE.local.md
+.claude/agents/
+.claude/worktrees/
+.claude/settings.local.json
+
 # Office documents and exported data are private by default.
+*.[xX][lL][tT]
+*.[xX][lL][tT][xXmM]
+*.[oO][dD][sS]
+*.[sS][pP][sS]
+*.[sS][pP][vV]
+*.[zZ][sS][aA][vV]
+*.[pP][oO][rR]
+*.[dD][tT][aA]
+*.[sS][aA][sS]7[bB][dD][aA][tT]
+*.[rR][dD][sS]
+*.[rR][dD][aA][tT][aA]
+*.[pP][aA][rR][qQ][uU][eE][tT]
+*.[mM][dD][bB]
+*.[aA][cC][cC][dD][bB]
+*.[dD][bB]
+*.[sS][qQ][lL][iI][tT][eE]
+*.[hH][mM][lL]
+*.7[zZ]
+*.[rR][aA][rR]
 *.[xX][lL][sS]
 *.[xX][lL][sS][xXmMbB]
 *.[cC][sS][vV]
@@ -42,10 +78,11 @@ hwp_writer_report.json
 *.[jJ][pP][eE][gG]
 *.[zZ][iI][pP]
 
-# Public, maintained assets used by the launcher.
+# Public, maintained assets used by the launcher: blank templates and the add-in only, no survey data.
 !/report_automation_addin/dev/ReportAutomationAddin_dev.xlsm
 !/templates/report_template_basic.hwpx
 !/templates/report_template_guardian.hwpx
+!/templates/report_template_newspaper.hwpx
 !/templates/report_template_screening.hwpx
 !/templates/report_template_basic.pptx
 !/templates/chart_review_template_basic.pptx
