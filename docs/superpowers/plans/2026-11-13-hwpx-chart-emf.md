@@ -1,7 +1,5 @@
 # HWPX Survey Chart EMF Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox `- [ ]` syntax for tracking.
-
 **Goal:** 선택한 조사 차트를 한글 보고서에 메타파일로 넣되, 기존 표·본문과 중단 후 재개를 보호한다.
 
 **Architecture:** [차트 검토 계획](2026-11-13-survey-chart-review.md)의 동일한 `chart_plan.json`을 재사용한다. Excel COM으로 한 번의 가짜 차트를 그려 메타파일 경로를 먼저 실증하고, 검증된 경우에만 한글 writer에 연결한다. 네이티브 HWP 차트는 만들지 않는다.

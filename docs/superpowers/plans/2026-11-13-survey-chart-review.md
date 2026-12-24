@@ -1,7 +1,5 @@
 # Survey Chart Review Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox `- [ ]` syntax for tracking.
-
 **Goal:** 기존 집계표 산출 결과에서 사용자가 그래프를 선택·검토한 뒤 편집 가능한 차트 전용 PPTX를 만든다.
 
 **Architecture:** 기존 package에 손대지 않고 차트 후보를 별도 계획 JSON으로 해석한다. 런처와 PPTX writer가 같은 계획을 읽어 미리보기와 실제 결과의 분류·순서·강조를 일치시킨다. 다음 단계의 한글 writer도 같은 계획을 사용한다.

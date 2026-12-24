@@ -1,7 +1,5 @@
 # HWP Named Styles and Table Cleanup Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Preserve Excel display text, clean decorative symbols, split report narratives into styled paragraphs, and register/apply five user-configurable named styles in generated HWPX documents.
 
 **Architecture:** Normalize text and narrative blocks in the existing Excel-to-package boundary, then patch the HWPX working template with deterministic named style definitions before COM opens it. The existing COM writer applies the returned style indexes to body paragraphs and table-cell paragraphs; the WinForms launcher persists up to three user presets and emits one selected style-config JSON per run.
@@ -388,7 +386,7 @@ Expected: both builds succeed.
 
 - [ ] **Step 2: Generate a three-table KISDI working copy**
 
-Use `3. 통계표_kisdi2025 디지털산업 실태조사 보고서 Table(%).xlsx`, including at least one table containing parenthesized base counts and one containing decorative symbols. Keep source files unchanged.
+Use a local, uncommitted statistics workbook, including at least one table containing parenthesized base counts and one containing decorative symbols. Keep source files unchanged.
 
 - [ ] **Step 3: Generate and reopen the HWPX output**
 

@@ -1,7 +1,5 @@
 # HWPX Table Stabilization Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Excel 산출표를 HWPX writer가 안전하게 사용할 수 있는 table matrix 계약으로 정규화하고, preflight와 최소 직접 HWPX writer를 붙인다.
 
 **Architecture:** 기존 `report_package.json` schema v1은 유지하고 `tables[].matrix`와 table QA만 추가한다. HWPX 직접 writer는 COM writer를 대체하지 않고, HWP 설치 없이 검증 가능한 최소 직접 출력 경로로 추가한다.

@@ -2,8 +2,6 @@
 
 > **실행 보류:** [개정 계획](2026-11-11-hwp-table-formatting-revision.md)이 우선한다. 이 문서의 Task 1~2는 안전장치와 검증 코드의 상세 참고용이며, Task 3의 `실선/없음`만으로 표 서식 보강을 완료 처리하지 않는다.
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 집계표의 표시값·병합·서식을 보존하는 편집 가능한 HWPX 표를 만들고, 잘못된 셀 입력을 차단한다.
 
 **Architecture:** 기존 `report_package → hwp_table_layout → hwp_com_writer`와 이름 있는 서식 프리셋을 유지한다. COM 액션의 성공과 대상 표를 확인한 후에만 다음 입력으로 진행하며, 저장 결과의 구조는 기존 스모크 검사에서 별도로 읽는다. 검증이 끝난 뒤 선 표시 옵션만 기존 설정에 추가한다.

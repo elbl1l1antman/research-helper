@@ -10,7 +10,7 @@ Current version: `0.0.57`
 - 로컬 확인 순서: [0.0.57 로컬 검증](docs/local_testing_0_0_57.md)
 - 배포한 실행 파일은 [`releases/`](releases/README.md)에 버전별로 보관합니다(설치 없이 실행하는 단일 EXE와 SHA-256).
 
-실제 테스트 원자료, 캡처, 산출물과 진단 기록은 Git에 올리지 않고 로컬 `outputs/` 또는 `test-data/`에 보관합니다. 자동 테스트에는 코드로 생성한 합성 자료를 사용합니다.
+실제 테스트 원자료, 캡처, 산출물과 진단 기록은 Git에 올리지 않고 로컬 `outputs/` 또는 `test-data/`에 보관합니다. 자동 테스트에는 코드로 생성한 합성 자료를 사용합니다. 통계표와 예시파일도 형식과 관계없이 올리지 않으며, 문서에 실제 조사 수치나 원본 파일명을 적지 않습니다.
 
 `0.0.48` stabilizes [HWPX survey chart and split-table output](docs/survey_chart_style.md).
 

@@ -1,7 +1,5 @@
 # Research Helper Launcher UX Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 첫 실행부터 한글 보고서가 주 작업임을 알 수 있고, 준비 사항·진행 상태·다음 행동을 해당 화면에서 확인한다.
 
 **Architecture:** WinForms `MainForm`의 탭, 기존 컨트롤, 핸들러와 `LauncherUi`를 재사용한다. 화면 구조 변경과 출력 기능 변경을 섞지 않는다.
