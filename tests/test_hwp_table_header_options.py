@@ -23,12 +23,12 @@ def survey_table(labels=("2000년~2009년", "2010년~2019년", "2020년 이후")
               cell(1, 3, "banner_horizontal", "사례수")]
     header += [cell(1, 4 + i, "banner_horizontal", label) for i, label in enumerate(labels)]
     total = [cell(2, 1, "banner_vertical", "전체", colspan=2), cell(2, 2, "blank", "", covered_by="R2C1"),
-             cell(2, 3, "value", "820")] + [cell(2, 4 + i, "value", "12.5") for i in range(len(labels))]
+             cell(2, 3, "value", "500")] + [cell(2, 4 + i, "value", "12.5") for i in range(len(labels))]
     body = [cell(3, 1, "banner_vertical", "활용 기술"), cell(3, 2, "stub", "아웃소싱형"),
-            cell(3, 3, "value", "49")] + [cell(3, 4 + i, "value", "2.0") for i in range(len(labels))]
+            cell(3, 3, "value", "60")] + [cell(3, 4 + i, "value", "2.0") for i in range(len(labels))]
     matrix = [header, total, body]
     return {"table_key": "T1", "matrix": matrix, "cells": [c for row in matrix for c in row],
-            "row_count": 3, "col_count": len(header), "base_label": "전체", "unit": "%", "sample_count": 820}
+            "row_count": 3, "col_count": len(header), "base_label": "전체", "unit": "%", "sample_count": 500}
 
 
 class HeaderOptionTests(unittest.TestCase):
@@ -41,12 +41,12 @@ class HeaderOptionTests(unittest.TestCase):
 
     def test_metadata_text_fills_n_or_drops_it(self):
         pattern = "(Base : {base}, n={n}, 단위 : {unit})"
-        self.assertEqual(metadata_text(pattern, "전체", "%", 1820), "(Base : 전체, n=1,820, 단위 : %)")
+        self.assertEqual(metadata_text(pattern, "전체", "%", 1500), "(Base : 전체, n=1,500, 단위 : %)")
         self.assertEqual(metadata_text(pattern, "전체", "%", None), "(Base : 전체, 단위 : %)")
 
     def test_prepared_table_uses_metadata_pattern(self):
         table = {**survey_table(), "metadata_pattern": "(Base : {base}, n={n}, 단위 : {unit})"}
-        self.assertEqual(prepare_report_table(table)["matrix"][0][0]["display_text"], "(Base : 전체, n=820, 단위 : %)")
+        self.assertEqual(prepare_report_table(table)["matrix"][0][0]["display_text"], "(Base : 전체, n=500, 단위 : %)")
         self.assertEqual(prepare_report_table(survey_table())["matrix"][0][0]["display_text"], "[BASE : 전체 | 단위 : %]")
 
     def test_count_header_with_unit_stays_tight(self):
