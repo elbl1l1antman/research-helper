@@ -190,6 +190,50 @@ def test_engine_draft_is_kept_for_comparison(tmp_path):
     assert table["engine_draft"]["overall"].startswith("주 이용 매체는 '방송매체'")
 
 
+def test_survey_style_uses_survey_narrative_wording(tmp_path):
+    # 가상 집계표: survey_narrative 기본값(차이 10%p, 사례수 10 이상)을 그대로 쓴다
+    report = report_for(save(tmp_path, MEDIA_TABLE, LIKERT_TABLE), population="가상 조사 대상", count_unit="명")
+    media = table_by_title(report, "주 이용 매체")
+    assert media["sentences"]["survey_style"] == [
+        "가상 조사 대상(1,000명)을 대상으로 주 이용 매체를 조사한 결과, '방송매체'가 80.2%로 가장 높게 나타났으며, "
+        "다음으로 '인터넷'(12.1%), '신문'(5.0%), '기타'(2.7%) 순으로 나타남",
+        "연령별로 살펴보면, '신문' 응답이 '70대 이상'(30.0%)에서 다른 집단 대비 높게 나타남",
+    ]
+    # 긍정·부정 합산 열과 평균 열은 응답 항목 순위에 섞이지 않는다
+    likert = table_by_title(report, "서비스 만족도")
+    assert likert["sentences"]["survey_style"] == [
+        "가상 조사 대상(1,000명)을 대상으로 서비스 만족도를 조사한 결과, '만족'이 40.0%로 가장 높게 나타났으며, "
+        "다음으로 '보통'(30.0%), '매우 만족'(20.0%), '불만족'(8.0%) 등의 순으로 나타남"
+    ]
+    assert not any("기본값" in note for note in media["review_notes"])
+
+
+def test_survey_style_options_banners_and_default_population_note(tmp_path):
+    path = save(tmp_path, MEDIA_TABLE)
+    strict = table_by_title(report_for(path, survey_min_base=30), "주 이용 매체")
+    assert strict["sentences"]["survey_style"][1] == (
+        "연령별로 살펴보면, '인터넷' 응답이 '20대'(30.0%)에서 다른 집단 대비 높게 나타남")
+    only_gender = table_by_title(report_for(path, banners=["성별"]), "주 이용 매체")
+    assert len(only_gender["sentences"]["survey_style"]) == 1  # 성별 차이는 10%p 미만
+    assert any("기본값" in note for note in only_gender["review_notes"])
+
+
+def test_survey_style_text_output(tmp_path):
+    path = save(tmp_path, MEDIA_TABLE)
+    out = tmp_path / "survey.txt"
+    ts.main(["--excel", str(path), "--style", "survey", "--format", "text", "--population", "가상 조사 대상",
+             "--count-unit", "명", "--output", str(out)])
+    lines = [line for line in out.read_text(encoding="utf-8").splitlines() if line]
+    assert lines[1].startswith("가상 조사 대상(1,000명)을 대상으로 주 이용 매체를 조사한 결과")
+    assert lines[2].startswith("연령별로 살펴보면")
+    assert not any(line.startswith("주 이용 매체를 살펴보면") for line in lines)
+
+
+def test_unknown_unit_table_gets_no_survey_style(tmp_path):
+    rows = [["보유 대수"], ["Category", "Custom response", "Other response"], ["전체", 100, 65], ["남성", 40, 70]]
+    assert report_for(save(tmp_path, rows))["tables"][0]["sentences"]["survey_style"] == []
+
+
 def test_build_skill_package_contents_and_offline_run(tmp_path):
     archive = build.build_skill(tmp_path / "skill")
     with zipfile.ZipFile(archive) as zf:
@@ -202,8 +246,13 @@ def test_build_skill_package_contents_and_offline_run(tmp_path):
         "research-report-helper/scripts/report_automation_engine/__init__.py",
         "research-report-helper/scripts/report_automation_engine/excel_report_generator.py",
         "research-report-helper/scripts/report_automation_engine/config/default_style_schema.json",
+        "research-report-helper/scripts/report_automation_engine/survey_narrative.py",
+        "research-report-helper/scripts/report_automation_engine/report_package.py",
+        "research-report-helper/scripts/report_automation_engine/template_inspector.py",
+        "research-report-helper/scripts/report_automation_engine/report_table_matrix.py",
+        "research-report-helper/scripts/report_automation_engine/report_table_evidence.py",
     }
-    assert not any("hwp_com" in n or "report_package" in n for n in names)
+    assert not any("hwp_com" in n or "hwp_survey_charts" in n for n in names)
     skill_md = (tmp_path / "unzipped" / "research-report-helper" / "SKILL.md").read_text(encoding="utf-8")
     assert skill_md.startswith("---\nname: research-report-helper\n")
 

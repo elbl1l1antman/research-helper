@@ -33,10 +33,16 @@ ENGINE_FILES = [
     "report_automation_engine/__init__.py",
     "report_automation_engine/excel_report_generator.py",
     "report_automation_engine/config/default_style_schema.json",
+    # 실태조사 서식 문체(survey_narrative)와 그 import 사슬. 모두 순수 Python(openpyxl·표준 라이브러리).
+    "report_automation_engine/survey_narrative.py",
+    "report_automation_engine/report_package.py",
+    "report_automation_engine/template_inspector.py",
+    "report_automation_engine/report_table_matrix.py",
+    "report_automation_engine/report_table_evidence.py",
 ]
 # 스킬 환경(Linux, Office 없음)에서 동작하지 않는 모듈
 FORBIDDEN_IMPORTS = {"win32com", "pythoncom", "pywintypes", "win32api", "comtypes", "tkinter"}
-FORBIDDEN_FILE_PREFIXES = ("hwp_com_", "hwp_survey_charts", "report_package")
+FORBIDDEN_FILE_PREFIXES = ("hwp_com_", "hwp_survey_charts")
 
 
 def planned_files() -> List[tuple[Path, str]]:

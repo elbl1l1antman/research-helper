@@ -13,7 +13,7 @@ description: "사회조사·실태조사·만족도·인지도 조사의 엑셀 
 | 경로 | 내용 |
 |------|------|
 | `scripts/table_sentences.py` | 집계표 → 표별 수치 JSON + 문장 초안(텍스트) |
-| `scripts/report_automation_engine/` | ReportAutomation 엔진 중 Office 없이 도는 표 파서와 스타일 설정 JSON |
+| `scripts/report_automation_engine/` | ReportAutomation 엔진 중 Office 없이 도는 표 파서, 실태조사 서식 문체(`survey_narrative.py`)와 그 의존 모듈, 스타일 설정 JSON |
 | `LICENSE` | 개인·사내 사용 한정 라이선스 |
 
 필요 패키지: `openpyxl` (없으면 `pip install openpyxl`).
@@ -24,7 +24,7 @@ description: "사회조사·실태조사·만족도·인지도 조사의 엑셀 
 사용자가 이런 결과물을 원하면 PC의 ReportAutomation 런처·Excel 추가 기능을 쓰도록 안내한다.
 
 - HWP COM 출력: `hwp_com_writer.py`, `hwp_com_lifecycle.py`, `hwp_survey_charts.py`
-- Excel VBA 추가 기능이 만든 `보고서_분석문` 시트를 읽는 경로(`report_package.py`, 런처 기본 경로)
+- Excel VBA 추가 기능이 만든 `보고서_분석문` 시트·보고서 패키지를 만드는 경로(런처 기본 경로). `report_package.py`는 `survey_narrative.py`가 불러 쓰기 때문에 패키지에 들어 있지만, 스킬에서는 직접 실행하지 않는다.
 - 차트·PPT·HWPX 문서 생성 모듈
 
 ## 2. 작업 흐름
@@ -46,12 +46,15 @@ python scripts/table_sentences.py --excel 집계표.xlsx --format text --style 1
 
 | 옵션 | 뜻 | 기본값 |
 |------|----|--------|
-| `--style 1\|2` | 형식 1(`~나타났다`) / 형식 2(`~나타남`) | 1 |
+| `--style 1\|2\|survey` | 형식 1(`~나타났다`) / 형식 2(`~나타남`) / 실태조사 서식(아래 ③) | 1 |
 | `--follow N` | 1순위 다음에 나열할 항목 수 | 2 |
 | `--banners 성별,연령` | 세부 분석할 배너 | 전체 |
 | `--focus high\|low\|both` | 이상치 방향(높은 값/낮은 값/둘 다) | both |
 | `--gap 5` | 전체 대비 차이 기준(%p) | 5 |
 | `--min-base 30` | 이 사례수 미만 집단은 이상치 판단에서 제외 | 30 |
+| `--population`, `--count-unit` | 실태조사 서식의 대상 표기와 사례수 단위 | '3D프린팅 활용기업', 개 |
+| `--survey-gap`, `--survey-min-base` | 실태조사 서식의 차이 기준(%p)과 최소 사례수 | 10, 10 |
+| `--group-label 배너=표기` | 실태조사 서식의 배너 표기(여러 번 지정 가능) | 배너명 그대로 |
 | `--sheet`, `--max-tables` | 시트 지정, 표 개수 제한 | 전체 |
 
 JSON의 표마다 `total.items`(전체값 순위), `total.aggregates`(긍정·부정 등 표에 있는
@@ -78,6 +81,12 @@ JSON의 표마다 `total.items`(전체값 순위), `total.aggregates`(긍정·�
 - 형식 2: "[주제] 조사 결과, (긍정/중립/부정 중 최고 비율)이 가장 높게 나타남."
 - 표에 긍정·부정 열이 명시된 경우에만 쓴다. 없으면 사용자에게 묶는 기준(예: 4+5점)을
   확인한 뒤 계산한다.
+
+### ③ 실태조사 서식(2025 보고서 문체, `--style survey`)
+- ReportAutomation의 `survey_narrative.py` 규칙을 그대로 쓴다. JSON의 `sentences.survey_style`에 있다.
+- 전체값: "[대상](N개)을 대상으로 [주제]를 조사한 결과, '항목'이 xx.x%로 가장 높게 나타났으며, 다음으로 '항목1'(xx.x%), ... 순으로 나타남"
+- 배너: "[배너]별로 살펴보면, '항목' 응답이 '집단'(xx.x%)에서 다른 집단 대비 높게 나타남"(전체 대비 10%p 이상, 사례수 10 이상)
+- 대상 표기 기본값은 '3D프린팅 활용기업'이다. 다른 조사에서는 반드시 사용자에게 대상 표기와 단위(개/명)를 확인한 뒤 `--population`, `--count-unit`으로 지정한다.
 
 사용자가 준 참고 파일에 따라 형식은 바뀔 수 있으며, 사용자와 합의한 톤을 유지한다.
 조사(이/가, 을/를)는 괄호 안 수치가 아니라 괄호 앞 항목명에 맞춘다.

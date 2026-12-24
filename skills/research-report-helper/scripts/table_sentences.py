@@ -41,16 +41,17 @@ def _import_engine():
                 sys.path.insert(0, str(path))
             break
     from report_automation_engine import excel_report_generator as engine  # noqa: E402
+    from report_automation_engine import survey_narrative  # noqa: E402
 
-    return engine
+    return engine, survey_narrative
 
 
-engine = _import_engine()
+engine, survey_narrative = _import_engine()
 
 # 긍정/부정 등 이미 합산된 열. 순위 문장에서는 빼고 리커트 문장에만 쓴다.
 AGGREGATE_KEYWORDS = ("긍정", "부정", "중립", "TOP", "BOTTOM", "Top", "Bottom", "top", "bottom")
 MEAN_KEYWORDS = ("평균", "100점", "5점", "점수")
-STYLE_CHOICES = ("1", "2")
+STYLE_CHOICES = ("1", "2", "survey")
 FOCUS_CHOICES = ("high", "low", "both")
 
 
@@ -118,6 +119,12 @@ class SentenceOptions:
     focus: str = "both"
     gap: float = 5.0
     min_base: float = 30.0
+    # 실태조사 서식(survey_narrative) 전용. None이면 그 모듈의 기본값(10%p, 10사례)을 쓴다.
+    survey_gap: Optional[float] = None
+    survey_min_base: Optional[float] = None
+    population: Optional[str] = None
+    count_unit: Optional[str] = None
+    group_labels: Optional[Dict[str, str]] = None
 
 
 def _is_aggregate_column(name: str) -> bool:
@@ -297,6 +304,69 @@ def detail_sentence(analysis: Dict[str, Any], options: SentenceOptions, percent:
 
 
 # =========================
+# 실태조사 서식(2025 보고서 문체) — survey_narrative 연동
+# =========================
+def _cell(role: str, text: Any, covered: bool = False) -> Dict[str, Any]:
+    return {"role": role, "display_text": "" if text is None else str(text), "covered_by": "covered" if covered else ""}
+
+
+def _display(value: Optional[float]) -> str:
+    return "" if value is None else f"{value:.1f}"
+
+
+def survey_matrix_table(table, config, options: SentenceOptions) -> Optional[Dict[str, Any]]:
+    """원본 표(ExcelTableData)를 survey_narrative가 읽는 표 행렬(dict)로 바꾼다.
+
+    survey_narrative는 VBA 패키지의 셀 역할(banner_vertical/stub/value)을 읽으므로, 같은 모양으로
+    맞춰 그 문체 규칙을 그대로 쓴다. 수치는 표의 값을 소수 첫째 자리로 표시한 것만 넘긴다.
+    """
+
+    if table.total_row is None or "UNIT_UNKNOWN" in table.recognition_warnings:
+        return None
+    # 긍정·부정 합산 열과 평균 열을 넘기면 응답 항목과 섞여 순위가 매겨지므로 응답 항목만 넘긴다.
+    columns = item_columns(table, config)
+    header = [_cell("base", "BASE:전체"), _cell("blank", "", covered=True), _cell("banner_horizontal", "사례수")]
+    header += [_cell("banner_horizontal", c) for c in columns]
+
+    def value_cells(row) -> List[Dict[str, Any]]:
+        count = "" if row.case_count is None else f"{int(row.case_count)}"
+        return [_cell("value", count)] + [_cell("value", _display(row.values.get(c))) for c in columns]
+
+    matrix = [header, [_cell("banner_vertical", "전체"), _cell("blank", "", covered=True)] + value_cells(table.total_row)]
+    for name, rows in banner_groups(table, config):
+        if options.banners and not _banner_name_matches(name, options.banners):
+            continue
+        for i, row in enumerate(rows):
+            first = _cell("banner_vertical", name) if i == 0 else _cell("blank", "", covered=True)
+            matrix.append([first, _cell("stub", row.subgroup or row.label)] + value_cells(row))
+    return {"table_key": f"{table.sheet_name}!{table.start_row}", "title": table.title,
+            "base_label": "전체", "unit": "%", "matrix": matrix}
+
+
+def survey_options(options: SentenceOptions) -> Dict[str, Any]:
+    picked: Dict[str, Any] = {}
+    if options.population:
+        picked["population"] = options.population
+    if options.count_unit:
+        picked["count_unit"] = options.count_unit
+    if options.survey_gap is not None:
+        picked["min_gap_pp"] = options.survey_gap
+    if options.survey_min_base is not None:
+        picked["min_group_n"] = options.survey_min_base
+    if options.group_labels:
+        picked["group_labels"] = options.group_labels
+    return picked
+
+
+def survey_style_lines(table, config, options: SentenceOptions) -> List[str]:
+    matrix_table = survey_matrix_table(table, config, options)
+    if matrix_table is None:
+        return []
+    text = survey_narrative.build_narrative(matrix_table, survey_options(options))
+    return [line for line in text.split("\n") if line]
+
+
+# =========================
 # 표 → JSON
 # =========================
 def _engine_draft(table, config) -> Dict[str, str]:
@@ -315,7 +385,8 @@ def describe_table(table, config, options: SentenceOptions) -> Dict[str, Any]:
     aggregates = {c: total.values.get(c) for c in aggregate_columns(table, config)} if total is not None else {}
     means = {c: total.values.get(c) for c in mean_columns(table)} if total is not None else {}
 
-    sentences: Dict[str, Any] = {"overall": None, "likert": None, "mean": None, "details": []}
+    sentences: Dict[str, Any] = {"overall": None, "likert": None, "mean": None, "details": [],
+                                 "survey_style": survey_style_lines(table, config, options)}
     if total is not None:
         sentences["overall"] = overall_sentence(table.normalized_title, total_items, options, percent)
         sentences["likert"] = likert_sentence(table.normalized_title, aggregates, options) if percent else None
@@ -339,6 +410,9 @@ def describe_table(table, config, options: SentenceOptions) -> Dict[str, Any]:
         review_notes.append("전체 행을 찾지 못해 전체값 문장을 만들지 않았습니다.")
     if table.multi_response:
         review_notes.append("응답 합계가 100%를 넘어 복수응답 표로 보입니다. 문장에 복수응답 기준을 밝혀 주세요.")
+    if sentences["survey_style"] and not options.population:
+        review_notes.append("실태조사 서식 문장의 대상 표기에 기본값('" + survey_narrative.DEFAULT_OPTIONS["population"]
+                            + "')을 썼습니다. 다른 조사면 --population·--count-unit을 지정해 주세요.")
     if any(b["small_base"] for b in banners):
         review_notes.append(f"사례수 {options.min_base:g} 미만 집단은 이상치 판단에서 제외했습니다.")
 
@@ -376,6 +450,7 @@ def build_report(excel_path: str | Path, options: SentenceOptions, config_path: 
         "options": {
             "style": options.style, "follow": options.follow, "banners": options.banners,
             "focus": options.focus, "gap": options.gap, "min_base": options.min_base,
+            "survey": survey_options(options),
         },
         "tables": [describe_table(t, config, options) for t in tables],
     }
@@ -388,11 +463,13 @@ def render_text(report: Dict[str, Any]) -> str:
     for table in report["tables"]:
         lines.append(f"▶ {table['normalized_title']}  [{table['id']}]")
         s = table["sentences"]
-        for key in ("overall", "likert", "mean"):
-            if s.get(key):
-                lines.append(s[key])
-        for detail in s.get("details", []):
-            lines.append(detail)
+        if report["options"]["style"] == "survey":
+            lines.extend(s.get("survey_style") or [])
+        else:
+            for key in ("overall", "likert", "mean"):
+                if s.get(key):
+                    lines.append(s[key])
+            lines.extend(s.get("details", []))
         for note in table["review_notes"]:
             lines.append(f"[확인 필요] {note}")
         if table["warnings"]:
@@ -407,12 +484,19 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--config", help="스타일 설정 JSON(기본: 엔진 default_style_schema.json)")
     parser.add_argument("--sheet", help="분석할 시트명. 생략 시 모든 후보 시트")
     parser.add_argument("--max-tables", type=int, default=None, help="최대 표 개수")
-    parser.add_argument("--style", choices=STYLE_CHOICES, default="1", help="1=~나타났다, 2=~나타남")
+    parser.add_argument("--style", choices=STYLE_CHOICES, default="1",
+                        help="1=~나타났다, 2=~나타남, survey=2025 실태조사 서식(survey_narrative)")
     parser.add_argument("--follow", type=int, default=2, help="1순위 다음에 나열할 항목 수")
     parser.add_argument("--banners", help="세부 분석할 배너, 쉼표 구분(예: 성별,연령). 생략 시 전체")
     parser.add_argument("--focus", choices=FOCUS_CHOICES, default="both", help="이상치 방향")
     parser.add_argument("--gap", type=float, default=5.0, help="전체 대비 차이 기준(%%p)")
     parser.add_argument("--min-base", type=float, default=30.0, help="이상치 판단에서 뺄 최소 사례수")
+    parser.add_argument("--survey-gap", type=float, help="실태조사 서식의 차이 기준(%%p, 기본 10)")
+    parser.add_argument("--survey-min-base", type=float, help="실태조사 서식의 최소 사례수(기본 10)")
+    parser.add_argument("--population", help="실태조사 서식의 전체 대상 표기(기본 '3D프린팅 활용기업')")
+    parser.add_argument("--count-unit", help="실태조사 서식의 사례수 단위(기본 '개', 개인 조사는 '명')")
+    parser.add_argument("--group-label", action="append", default=[], metavar="배너=표기",
+                        help="실태조사 서식의 배너 표기, 예: \"주력 사업(대분류)=산업 유형\"")
     parser.add_argument("--format", choices=("json", "text"), default="json", help="출력 형식")
     parser.add_argument("--output", help="출력 파일. 생략 시 표준 출력")
     return parser.parse_args(argv)
@@ -427,6 +511,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         focus=args.focus,
         gap=args.gap,
         min_base=args.min_base,
+        survey_gap=args.survey_gap,
+        survey_min_base=args.survey_min_base,
+        population=args.population,
+        count_unit=args.count_unit,
+        group_labels=dict(item.split("=", 1) for item in args.group_label) or None,
     )
     report = build_report(args.excel, options, args.config, args.sheet, args.max_tables)
     text = render_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, indent=2)
