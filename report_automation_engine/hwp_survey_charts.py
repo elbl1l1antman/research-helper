@@ -20,6 +20,10 @@ except ImportError:
 
 
 HELD_SLOT_LINES = 10  # blank lines that give a held chart slot visible height
+# The review slide is ~297mm wide and the report body ~163mm, so 13pt labels would print near 7pt.
+# Shrinking the chart before export keeps the point sizes and prints them near 8.5pt.
+HWP_CHART_SCALE = 0.85
+HWP_LABEL_BUDGET = 51  # axis characters that fit at that scale; 0.8 would drop long 7-item charts to review
 
 
 @contextmanager
@@ -68,6 +72,12 @@ def export_chart_emfs(plan, directory, style_path):
                     if len(shapes) != 1:
                         raise RuntimeError('슬라이드에 차트 객체가 하나여야 합니다.')
                     path = directory / f'survey_chart_{index}.emf'
+                    shapes[0].LockAspectRatio = True
+                    shapes[0].Width *= HWP_CHART_SCALE  # the deck is never saved
+                    if item['kind'] == 'RA_CHART_COLUMN':
+                        # Left on automatic, PowerPoint slants, truncates or skips labels in the narrower chart.
+                        axis = shapes[0].Chart.Axes(1)
+                        axis.TickLabels.Orientation, axis.TickLabelSpacing = -4128, 1  # xlHorizontal, every label
                     _export_emf(shapes[0], path)
                     paths[key] = path
                 except Exception as exc:
@@ -165,7 +175,7 @@ def verify_saved_figures(path, prefix, results):
     return figures
 
 
-def insert_figure(hwp, title, prefix, emf, report, body_width):
+def insert_figure(hwp, title, prefix, emf, report, body_width, caption_style=None):
     # Imported at call time because the writer calls this module after validation.
     if __package__:
         from .hwp_com_writer import insert_text, leave_hwp_table, run_action, same_hwp_control, set_parameter_item
@@ -180,6 +190,7 @@ def insert_figure(hwp, title, prefix, emf, report, body_width):
     paragraph = hwp.HParameterSet.HParaShape
     if not action.GetDefault('ParagraphShape', paragraph.HSet):
         raise RuntimeError('차트 문단 서식을 읽지 못했습니다.')
+    line_spacing = paragraph.LineSpacingType, paragraph.LineSpacing
     paragraph.LineSpacingType, paragraph.LineSpacing = 0, 100
     if not action.Execute('ParagraphShape', paragraph.HSet):
         raise RuntimeError('차트 문단 줄간격을 적용하지 못했습니다.')
@@ -220,6 +231,8 @@ def insert_figure(hwp, title, prefix, emf, report, body_width):
     select_table()
     for step in ('ShapeObjCaption', 'MoveListBegin', 'MoveSelListEnd', 'Delete'):
         checked(step)
+    if caption_style:
+        caption_style()
     insert_text(hwp, f'<그림 {prefix}-', report)
     number = hwp.CreateSet('AutoNum')
     number.SetItem('NumType', 3)
@@ -266,3 +279,9 @@ def insert_figure(hwp, title, prefix, emf, report, body_width):
         picture.Properties = picture_props
     leave_hwp_table(hwp, control, report)
     checked('BreakPara')
+    # The chart's 100% spacing would carry into the table, the source line and the next section's title.
+    if not action.GetDefault('ParagraphShape', paragraph.HSet):
+        raise RuntimeError('차트 뒤 문단 서식을 읽지 못했습니다.')
+    paragraph.LineSpacingType, paragraph.LineSpacing = line_spacing
+    if not action.Execute('ParagraphShape', paragraph.HSet):
+        raise RuntimeError('차트 뒤 문단 줄간격을 되돌리지 못했습니다.')

@@ -132,7 +132,7 @@ def _hwpunit(mm: float) -> str:
     return str(round(mm * 7200 / 25.4))
 
 
-def _apply_para_style(para_pr: ET.Element, settings: Dict[str, Any], bullet_id: int | None) -> None:
+def _apply_para_style(para_pr: ET.Element, settings: Dict[str, Any], bullet_id: int | None, keep_words: bool | None = None) -> None:
     align = next((node for node in para_pr.iter() if _local_name(node.tag) == "align"), None)
     if align is None:
         align = ET.Element(_tag("align"), {"vertical": "BASELINE"})
@@ -162,7 +162,8 @@ def _apply_para_style(para_pr: ET.Element, settings: Dict[str, Any], bullet_id: 
                 field = ET.SubElement(margin, f"{{{HC}}}{name}")
             field.attrib.update({"value": _hwpunit(value), "unit": "HWPUNIT"})
 
-    if "keep_words" in settings:
+    keep_words = settings.get("keep_words", keep_words)
+    if keep_words is not None:
         # Korean line breaks per word (어절) instead of per character, e.g. "주 사업/분야" not "주 사업분/야".
         breaks = [node for node in para_pr.iter() if _local_name(node.tag) == "breakSetting"]
         if not breaks:
@@ -170,7 +171,8 @@ def _apply_para_style(para_pr: ET.Element, settings: Dict[str, Any], bullet_id: 
                 "breakLatinWord": "KEEP_WORD", "widowOrphan": "0", "keepWithNext": "0", "keepLines": "0",
                 "pageBreakBefore": "0", "lineWrap": "BREAK"})]
         for node in breaks:
-            node.attrib["breakNonLatinWord"] = "KEEP_WORD" if settings["keep_words"] else "BREAK_WORD"
+            # Hancom reads this attribute against its name: BREAK_WORD breaks between words, KEEP_WORD per character.
+            node.attrib["breakNonLatinWord"] = "BREAK_WORD" if keep_words else "KEEP_WORD"
 
     line_spacings = [node for node in para_pr.iter() if _local_name(node.tag) == "lineSpacing"]
     if not line_spacings:
@@ -289,7 +291,8 @@ def _update_header(header: bytes, config: Dict[str, Any], payloads: Dict[str, by
         para_pr = _property_for_style(para_properties, styles, style, "paraPrIDRef")
         bullet_id = _bullet_for_para(bullets, para_properties, para_pr, settings["bullet"]) if settings["bullet"] else None
         _apply_char_style(char_pr, settings, font_ids[settings["font_family"]])
-        _apply_para_style(para_pr, settings, bullet_id)
+        # Table labels and captions break between words unless the preset says otherwise; body text keeps the template's rule.
+        _apply_para_style(para_pr, settings, bullet_id, True if name.startswith("표") else None)
         if style is None:
             style_id = _next_id(styles)
             style = ET.SubElement(styles, _tag("style"), {"id": str(style_id)})

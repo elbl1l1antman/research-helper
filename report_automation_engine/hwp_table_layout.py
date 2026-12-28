@@ -21,7 +21,8 @@ TIGHT_COLUMN_SLACK = 200
 
 
 def _text_units(text):
-    return sum(1 if unicodedata.east_asian_width(char) in {"W", "F"} else 0.55 for char in str(text))
+    # "A" (ambiguous: Ⅰ, ①, ※) is full width in Korean fonts.
+    return sum(1 if unicodedata.east_asian_width(char) in {"W", "F", "A"} else 0.55 for char in str(text))
 
 
 def _header_row_count(matrix):
@@ -315,23 +316,34 @@ def plan_table_parts(table, body_width, font_size_pt, style_config=None, layout=
             raise ValueError("본문 병합 셀이 반복 보기/BASE 열 경계를 가로질러 분할할 수 없습니다.")
         if prefix == count or fixed >= budget:
             raise ValueError("반복 보기/BASE 열이 본문 폭에 들어가지 않습니다.")
-        start = prefix
-        while start < count:
-            end, total = start, fixed
-            fitting = []
-            while end < count and total + widths[end] <= budget:
-                total += widths[end]
-                end += 1
-                if end not in forbidden:
-                    fitting.append(end)
-            if not fitting:
-                raise ValueError("값 열 또는 본문 병합 묶음이 본문 폭에 들어가지 않습니다. "
-                                 "표 분할 미리보기에서 본문 병합 분할, 가로 용지 배치 또는 열 폭을 조정하세요.")
-            cut = max(fitting)
-            if cut < count:
-                cut = max((edge for edge in fitting if edge in preferred), default=cut)
-            selections.append(list(range(prefix)) + list(range(start, cut)))
-            start = cut
+        def split(parts=None):
+            chosen, start = [], prefix
+            while start < count:
+                end, total = start, fixed
+                fitting = []
+                while end < count and total + widths[end] <= budget:
+                    total += widths[end]
+                    end += 1
+                    if end not in forbidden:
+                        fitting.append(end)
+                if not fitting:
+                    raise ValueError("값 열 또는 본문 병합 묶음이 본문 폭에 들어가지 않습니다. "
+                                     "표 분할 미리보기에서 본문 병합 분할, 가로 용지 배치 또는 열 폭을 조정하세요.")
+                if parts and parts > len(chosen):
+                    # Even shares, so the last fragment is not one stray column beside crammed ones.
+                    share = start + math.ceil((count - start) / (parts - len(chosen)))
+                    fitting = [edge for edge in fitting if edge <= share] or fitting[:1]
+                cut = max(fitting)
+                if cut < count:
+                    cut = max((edge for edge in fitting if edge in preferred), default=cut)
+                chosen.append(list(range(prefix)) + list(range(start, cut)))
+                start = cut
+            return chosen
+
+        selections = split()  # the fewest fragments that fit
+        balanced = split(len(selections))
+        if len(balanced) == len(selections):
+            selections = balanced
 
     split_warnings = []
     edges = {columns[len(range(prefix))] for columns in selections[1:] if len(columns) > prefix}

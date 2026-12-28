@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
 
+TAG = "{}{}".format(*sys.version_info[:2])  # builder names DLLs after the running Python
 SCRIPT = Path(__file__).resolve().parents[1] / "report_automation_launcher/scripts/build_standalone_payload.py"
 
 
@@ -26,7 +28,7 @@ class StandalonePayloadTests(unittest.TestCase):
         self.repo = self.root / "repo"
         self.runtime = self.root / "python"
         self.site = self.root / "site-packages"
-        for name in ["python.exe", "python312.dll", "python3.dll", "vcruntime140.dll", "LICENSE.txt",
+        for name in ["python.exe", "python" + TAG + ".dll", "python3.dll", "vcruntime140.dll", "LICENSE.txt",
                      "Lib/json/__init__.py", "Lib/encodings/__init__.py", "DLLs/_ssl.pyd",
                      "DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll",
                      "tcl/tcl8.6/init.tcl", "tcl/tcl8.6/license.terms"]:
@@ -69,7 +71,7 @@ class StandalonePayloadTests(unittest.TestCase):
         self.distribution("Pillow", ["PIL/__init__.py", "PIL/_imaging.pyd"], ["uninstalled; extra == 'tests'"])
         self.distribution("pywin32", ["pywin32.pth", "win32/lib/pywin32_bootstrap.py", "win32/lib/pywintypes.py",
                                      "pythoncom.py", "win32com/__init__.py", "win32/win32api.pyd",
-                                     "pywin32_system32/pythoncom312.dll", "pywin32_system32/pywintypes312.dll",
+                                     "pywin32_system32/pythoncom" + TAG + ".dll", "pywin32_system32/pywintypes" + TAG + ".dll",
                                      "../../Scripts/pywin32_postinstall.py"])
         for name, filename in [("et-xmlfile", "et_xmlfile/__init__.py"), ("lxml", "lxml/etree.pyd"),
                                ("XlsxWriter", "xlsxwriter/__init__.py"), ("typing-extensions", "typing_extensions.py")]:
@@ -101,11 +103,11 @@ class StandalonePayloadTests(unittest.TestCase):
                 self.assertEqual(archive.getinfo(generated).date_time, (1980, 1, 1, 0, 0, 0))
             self.assertEqual(set(manifest["dependencies"]),
                              {"openpyxl", "python-pptx", "pillow", "pywin32", "et-xmlfile", "lxml", "xlsxwriter", "typing-extensions"})
-            for name in ["runtime/python.exe", "runtime/python312.dll", "runtime/LICENSE.txt", "runtime/DLLs/_ssl.pyd",
+            for name in ["runtime/python.exe", "runtime/python" + TAG + ".dll", "runtime/LICENSE.txt", "runtime/DLLs/_ssl.pyd",
                          "runtime/Lib/site-packages/pptx/templates/default.pptx",
                          "runtime/Lib/site-packages/pywin32.pth", "runtime/Lib/site-packages/win32/lib/pywin32_bootstrap.py",
-                         "runtime/Lib/site-packages/pywin32_system32/pythoncom312.dll",
-                         "runtime/Lib/site-packages/pywin32_system32/pywintypes312.dll",
+                         "runtime/Lib/site-packages/pywin32_system32/pythoncom" + TAG + ".dll",
+                         "runtime/Lib/site-packages/pywin32_system32/pywintypes" + TAG + ".dll",
                          "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/openpyxl-1.0-LICENCE.rst",
                          "licenses/et_xmlfile-1.0-LICENCE.python", "templates/report_template_basic.pptx",
                          "templates/report_template_basic.hwpx", "templates/report_template_guardian.hwpx",

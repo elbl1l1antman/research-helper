@@ -19,10 +19,10 @@ except ImportError:
 
 try:
     from .report_table_matrix import build_table_matrix, build_table_matrix_from_cells, resolve_table_metadata
-    from .report_table_evidence import measure_conflicts_with_title, recover_narrative, sample_count, table_head_and_total
+    from .report_table_evidence import aggregate_points, measure_conflicts_with_title, recover_narrative, sample_count, table_head_and_total
 except ImportError:
     from report_table_matrix import build_table_matrix, build_table_matrix_from_cells, resolve_table_metadata
-    from report_table_evidence import measure_conflicts_with_title, recover_narrative, sample_count, table_head_and_total
+    from report_table_evidence import aggregate_points, measure_conflicts_with_title, recover_narrative, sample_count, table_head_and_total
 
 
 def build_report_package(excel_path: str | Path, meta: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -62,6 +62,13 @@ def build_report_package(excel_path: str | Path, meta: Dict[str, Any] | None = N
                                    narrative_evidence={"kind": kind, "source_sheet": table["source_sheet"], "source_cells": addresses},
                                    qa_flags=[flag for flag in section["qa_flags"] if flag not in {"수치 없음", "너무 짧음", "종결 표현 확인"}])
                     recovered.add(table["table_key"])
+                    # The add-in writes chart rows only for % tables; mean/sum tables get theirs from the same total row.
+                    if kind == "aggregate_total" and not any(clean(row.get("table_key")) == table["table_key"] for row in charts):
+                        _, unit, points = aggregate_points(table)
+                        charts += [{"table_key": table["table_key"], "series_group": "전체", "category": label,
+                                    "measure": unit, "value": text.rstrip("%").replace(",", ""), "display_value": text,
+                                    "source_cell": address, "sort_order": order, "include_chart": "Y"}
+                                   for order, (label, text, address) in enumerate(points, 1)]
             for field, label in (("base_label", "BASE 조건"), ("unit", "단위")):
                 if table[field] == "확인 필요":
                     table.setdefault("qa", []).append({"severity": "warning", "message": f"표 {label} 확인 필요: 보고서_표목록의 {field}를 지정하세요."})

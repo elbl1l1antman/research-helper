@@ -145,7 +145,7 @@ def register_chart_style(source, target):
     return _save(target, lambda path: path.write_bytes(payload))
 
 
-def _clone_chart(slide, prototype, labels, values, measure, name):
+def _clone_chart(slide, prototype, labels, values, measure, name, decimals=None):
     source = prototype.chart.part
     package = slide.part.package
     part = ChartPart.load(package.next_partname(ChartPart.partname_template), source.content_type, package, source.blob)
@@ -161,7 +161,7 @@ def _clone_chart(slide, prototype, labels, values, measure, name):
     frame = slide.shapes._add_chart_graphicFrame(rid, prototype.left, prototype.top, prototype.width, prototype.height)
     frame.nvGraphicFramePr.cNvPr.name = name
     chart = part.chart
-    fmt = '#,##0.0"%"' if measure == '%' else '#,##0.0'
+    fmt = _with_decimals('#,##0.0"%"' if measure == '%' else '#,##0.0', decimals)
     chart.replace_data(_data(labels, values, fmt))
     chart.has_title = False
     series = chart.series[0]
@@ -190,7 +190,7 @@ def _clone_chart(slide, prototype, labels, values, measure, name):
     if chart.plots[0].has_data_labels:
         label_format = chart.plots[0].data_labels
         if not label_format.number_format_is_linked:
-            label_format.number_format = _number_format(label_format.number_format, measure == '%')
+            label_format.number_format = _with_decimals(_number_format(label_format.number_format, measure == '%'), decimals)
     if chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED:
         axis = chart.value_axis
         if axis.minimum_scale is not None and axis.minimum_scale > min(0, *values):
@@ -205,6 +205,19 @@ def _number_format(fmt, percent):
     # Package percentages are already in 0–100 units, so '%' must be a literal.
     return re.sub(r'"[^"]*"|\\.|%', lambda token: ('"%"' if percent else '')
                   if token[0] in ('%', '"%"', r'\%') else token[0], fmt)
+
+
+def _with_decimals(fmt, decimals):
+    # Labels show the decimals the table shows ("15.31", "2,971"); unknown keeps the style's own.
+    if decimals is None:
+        return fmt
+    fmt = re.sub(r'\.[0#]+', '', fmt, count=1)
+    return re.sub(r'([0#])(?![0#,])', lambda m: m[1] + '.' + '0' * decimals, fmt, count=1) if decimals else fmt
+
+
+def _decimals(rows):
+    shown = [re.fullmatch(r'[+-]?[\d,]+(?:\.(\d+))?%?', str(row.get('display_value') or '').strip()) for row in rows]
+    return max(len(m[1] or '') for m in shown) if shown and all(shown) else None
 
 
 def _key(text):
@@ -262,7 +275,8 @@ def _representative(rows, table):
     return (points, measure, 'RA_CHART_DOUGHNUT' if binary else 'RA_CHART_COLUMN'), ''
 
 
-def survey_chart_plan(package):
+def survey_chart_plan(package, label_budget=80):
+    # label_budget: characters that fit across the category axis; the review slide holds about 80.
     candidates = defaultdict(list)
     for row in package.get('charts', []):
         candidates[row.get('table_key')].append(row)
@@ -283,13 +297,13 @@ def survey_chart_plan(package):
         labels = [str(p['category']) for p in rows]
         status = 'ready'
         if kind == 'RA_CHART_COLUMN':
-            width = max(6, min(20, 80 // len(labels)))
+            width = max(4, min(20, label_budget // len(labels)))
             labels = ['\n'.join(part for line in label.split('\n') for part in (textwrap.wrap(line, width) or [''])) for label in labels]
             if len(labels) > 12 or any(label.count('\n') > 2 for label in labels):
                 status = 'review'
         source = '!'.join(x for x in (table.get('source_sheet'), table.get('source_range')) if x)
         plan.append(dict(key=key, title=title, status=status, labels=labels, values=[p['value'] for p in rows],
-                         measure=measure, kind=kind, source=source, reason='보기명 배치 수정 필요' if status == 'review' else ''))
+                         measure=measure, kind=kind, source=source, decimals=_decimals(rows), reason='보기명 배치 수정 필요' if status == 'review' else ''))
     return plan
 
 
@@ -308,7 +322,7 @@ def write_chart_review(package, output, style_path=None, *, plan=None):
             continue
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         _text(slide, title, 0.65, 0.3, prs.slide_width.inches - 1.3, 0.78, 22)
-        _clone_chart(slide, prototypes[item['kind']], item['labels'], item['values'], item['measure'], REVIEW_CHART_PREFIX + str(key))
+        _clone_chart(slide, prototypes[item['kind']], item['labels'], item['values'], item['measure'], REVIEW_CHART_PREFIX + str(key), item.get('decimals'))
         footer = ' · '.join(str(s) for s in (key, '전체', f"단위: {item['measure']}" if item['measure'] else '', item['source']) if s)
         _text(slide, footer, 0.66, prs.slide_height.inches - 0.48, prs.slide_width.inches - 1.32, 0.33, 11)
     if not skips and len(prs.slides) == len(sample_slides):

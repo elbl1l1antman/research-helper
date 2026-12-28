@@ -20,6 +20,14 @@ def test_chart_plan_distinguishes_empty_slots_from_exclusions():
     assert '\n' in plan[-1]['labels'][0]
 
 
+def test_a_narrower_chart_wraps_its_axis_labels_sooner():
+    package = {'sections': [{'table_key': 'A', 'title': '문항'}],
+               'charts': [dict(table_key='A', category=c, value=v, series_group='전체', measure='%', source_cell=f'A{i}')
+                          for i, (c, v) in enumerate([('독자권리보호기구', 40), ('편집위원회', 30), ('기타', 20), ('없음', 10)], 1)]}
+    assert survey_chart_plan(package)[0]['labels'][0] == '독자권리보호기구'
+    assert survey_chart_plan(package, 24)[0]['labels'][0] == '독자권리보호\n기구'
+
+
 def test_figure_is_written_after_narrative_and_before_table(monkeypatch):
     events = []
     monkeypatch.setattr(writer, 'insert_text', lambda *_: None)
