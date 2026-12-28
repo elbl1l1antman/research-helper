@@ -721,16 +721,16 @@ def validate_figure_prefix(prefix):
 
 def prepare_hwp_charts(package, max_sections, directory, prefix, style_path, report, checkpoint):
     if __package__:
-        from .hwp_survey_charts import export_chart_emfs, insert_figure, verify_saved_figures
+        from .hwp_survey_charts import HWP_LABEL_BUDGET, export_chart_emfs, insert_figure, verify_saved_figures
         from .survey_chart_style import survey_chart_plan
     else:
-        from hwp_survey_charts import export_chart_emfs, insert_figure, verify_saved_figures
+        from hwp_survey_charts import HWP_LABEL_BUDGET, export_chart_emfs, insert_figure, verify_saved_figures
         from survey_chart_style import survey_chart_plan
 
     keys = {section['table_key'] for section in select_sections(package, max_sections)}
     results = report.setdefault('chart_results', [])
     done = {item['table_key'] for item in results}
-    plan = {item['key']: item for item in survey_chart_plan(package) if item['key'] in keys - done}
+    plan = {item['key']: item for item in survey_chart_plan(package, HWP_LABEL_BUDGET) if item['key'] in keys - done}
     report.update(stage='chart', action='export_emf')
     write_checkpoint(report, checkpoint)
     try:
@@ -738,7 +738,7 @@ def prepare_hwp_charts(package, max_sections, directory, prefix, style_path, rep
     except Exception as exc:
         paths, errors = {}, {key: f'차트 서식 준비 실패: {exc}' for key, item in plan.items() if item['status'] == 'ready'}
 
-    def write(hwp, key):
+    def write(hwp, key, caption_style=None):
         if key not in plan:
             return
         item = plan[key]
@@ -750,7 +750,7 @@ def prepare_hwp_charts(package, max_sections, directory, prefix, style_path, rep
         report.update(stage='chart', action='insert_figure')
         write_checkpoint(report, checkpoint)
         try:
-            insert_figure(hwp, title, prefix, emf, report, current_body_width(hwp, report))
+            insert_figure(hwp, title, prefix, emf, report, current_body_width(hwp, report), caption_style)
         except Exception as exc:
             # A partial COM operation might have changed the document. Do not commit this section.
             raise HwpWriterError('chart', 'insert_figure', f'{key}: 그림 자리 또는 EMF 삽입 실패: {exc}') from exc
@@ -811,7 +811,10 @@ def write_body(
         insert_narrative_blocks(hwp, section, report, style_indexes, style_config)
         run_action(hwp, "BreakPara", report, "body")
 
-        figure_inserted = write_figure is not None and write_figure(hwp, key)
+        # Figure captions share the table caption style, so both follow the report's style preset.
+        caption_style = None if style_indexes is None else lambda: apply_named_style(
+            hwp, require_style_index(style_indexes, "표제목"), report, "표제목")
+        figure_inserted = write_figure is not None and write_figure(hwp, key, caption_style)
 
         table = tables_by_key.get(key)
         if table:
@@ -928,7 +931,19 @@ def table_number_reset(report, table):
 
 def write_table_part(hwp, table, title, report, profile, workbook, style_indexes, style_config, index, checkpoint_path=None):
     if int(table.get("part_index") or 1) > 1:
-        run_action(hwp, "BreakPage", report, "body")
+        # Parts of one table follow each other on the page; an empty line keeps the caption off the part above.
+        run_action(hwp, "BreakPara", report, "body")
+        # The part sits inline (see inline_requested): body line spacing would pad the line by 60% of the table's
+        # height and the body indent would push it past the right margin.
+        shape = hwp.HParameterSet.HParaShape
+        if not hwp.HAction.GetDefault("ParagraphShape", shape.HSet):
+            raise HwpWriterError("table", "ParagraphShape", "분할표 문단 서식을 읽지 못했습니다.")
+        names = ("LineSpacingType", "LineSpacing", "LeftMargin", "Indentation")
+        body_shape = [getattr(shape, name) for name in names]
+        for name, value in zip(names, (0, 100, 0, 0)):
+            setattr(shape, name, value)
+        if not hwp.HAction.Execute("ParagraphShape", shape.HSet):
+            raise HwpWriterError("table", "ParagraphShape", "분할표 문단 서식을 적용하지 못했습니다.")
     caption = table.get('title') or title
     options = {**TABLE_OUTPUT_DEFAULTS, **(style_config or {}).get("table_output", {})}
     if int(table.get("part_count") or 1) > 1:
@@ -936,7 +951,8 @@ def write_table_part(hwp, table, title, report, profile, workbook, style_indexes
             "{index}", str(table["part_index"])).replace("{count}", str(table["part_count"]))
     reset = table_number_reset(report, table)
     table.update(caption_text=caption, caption_number=report.get("table_caption_count", 1), caption_pattern=options["number_pattern"],
-                 inline_requested=options["inline"])
+                 # A later part starts mid-page; inline, it moves whole to the next page with its source line.
+                 inline_requested=options["inline"] or int(table.get("part_index") or 1) > 1)
     if reset is not None:
         try:
             params = hwp.HParameterSet.HAutoNum
@@ -956,6 +972,14 @@ def write_table_part(hwp, table, title, report, profile, workbook, style_indexes
     if not inserted:
         raise HwpWriterError("table", "TableCreate", f"HWP 표 생성에 실패했습니다: {table.get('table_key')}")
     run_action(hwp, "BreakPara", report, "body")
+    if int(table.get("part_index") or 1) > 1:
+        # The override would otherwise carry into the source line and the next question's heading.
+        shape = hwp.HParameterSet.HParaShape
+        hwp.HAction.GetDefault("ParagraphShape", shape.HSet)
+        for name, value in zip(names, body_shape):
+            setattr(shape, name, value)
+        if not hwp.HAction.Execute("ParagraphShape", shape.HSet):
+            raise HwpWriterError("table", "ParagraphShape", "분할표 뒤 문단 서식을 되돌리지 못했습니다.")
 
 
 def finish_table_object(hwp, control, table, report, style_indexes, style_config):

@@ -55,10 +55,25 @@ def recover_narrative(table, profile):
         if evidence:
             count, address = evidence
             return finish(f"전체 사례수는 {count:,}", profile), "profile_count", [address]
+    found = aggregate_points(table, headers, total)
+    if not found:
+        return None
+    kind, unit, points = found
+    # Do not infer a ranking or sum columns that may describe different populations.
+    shown = points[:4]
+    values = ", ".join(f"‘{label}’ {value.removesuffix('%')}{unit}" for label, value, _ in shown)
+    label = "전체 행에 표시된 값은" if measure_conflicts_with_title(table) else f"전체 행의 {kind}은"
+    return finish(f"{label} {values}", profile), "aggregate_total", [address for _, _, address in shown]
+
+
+def aggregate_points(table, headers=None, total=None):
+    """(kind, unit, [(label, display value, source cell)]) of the total row's mean or sum columns, or None."""
+    if headers is None:
+        headers, total = table_head_and_total(table)
+    title = str(table.get("title") or "")
     points = []
-    measures = set()
-    scale = re.search(r"(\d+)\s*점\s*평균", table.get("title", ""))
-    for cell in total:
+    scale = re.search(r"(\d+)\s*점\s*평균", title)
+    for cell in total or []:
         if cell.get("role") != "value":
             continue
         labels = [h["display_text"] for row in headers for h in row if h.get("role") in HEADER_ROLES
@@ -71,16 +86,15 @@ def recover_narrative(table, profile):
             continue
         if (value.endswith("%") and measure[1] != "%") or (scale and measure[0].endswith("척도 평균") and not 0 <= float(value.replace(",", "")) <= int(scale[1])):
             return None
-        measures.add(measure)
-        points.append((labels[-2], value, cell.get("source_cell", "")))
-    if not points or len(measures) != 1 or len({label for label, _, _ in points}) != len(points):
+        points.append((labels[-2], value, cell.get("source_cell", ""), measure))
+    measures = {measure for *_, measure in points}
+    if len(measures) > 1:  # "평균(건) | 합계(건)" pairs: only the measure the title names, never a guess
+        measures = {measure for measure in measures if measure[0] in title}
+        points = [point for point in points if point[3] in measures]
+    if not points or len(measures) != 1 or len({point[0] for point in points}) != len(points):
         return None
     kind, unit = measures.pop()
-    # Do not infer a ranking or sum columns that may describe different populations.
-    shown = points[:4]
-    values = ", ".join(f"‘{label}’ {value.removesuffix('%')}{unit}" for label, value, _ in shown)
-    label = "전체 행에 표시된 값은" if measure_conflicts_with_title(table) else f"전체 행의 {kind}은"
-    return finish(f"{label} {values}", profile), "aggregate_total", [address for _, _, address in shown]
+    return kind, unit, [point[:3] for point in points]
 
 
 def measure_conflicts_with_title(table):

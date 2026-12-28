@@ -508,7 +508,7 @@ namespace ReportAutomationLauncher
                 bool label = role == "표보기" || role == "표세로배너";
                 styles[role] = Style(header ? bold : role == "표숫자" ? medium : light,
                     header ? (screening || compact ? 10 : 11) : (screening || compact ? 9 : 9.5),
-                    compact && header, "", header ? (screening ? 140 : 120) : (screening ? 130 : 100), 0, 0,
+                    compact && header, "", header ? (screening ? 140 : 120) : (screening || compact ? 130 : 100), 0, 0,
                     label ? "left" : compact && role == "표숫자" ? "right" : "center");
                 var cell = Map(cells[role], role);
                 cell["fill_color"] = header ? (screening ? "E7E7E7" : compact ? "EDF3F2" : "F0F4F7") : role == "표BASE" ? "F3F4F5" : "FFFFFF";

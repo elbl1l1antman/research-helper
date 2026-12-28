@@ -162,9 +162,12 @@ class HwpxStyleRegistryTests(unittest.TestCase):
             styles = descendants(header, "style")
             paras = {item.get("id"): item for item in descendants(header, "paraPr")}
             kept = descendants(paras[styles[mapping["표보기"]].get("paraPrIDRef")], "breakSetting")
-            self.assertEqual([node.get("breakNonLatinWord") for node in kept], ["KEEP_WORD"])
-            other = descendants(paras[styles[mapping["표숫자"]].get("paraPrIDRef")], "breakSetting")
-            self.assertEqual(other, [])
+            # Hancom breaks between words on BREAK_WORD (checked by rendering), whatever the name suggests.
+            self.assertEqual([node.get("breakNonLatinWord") for node in kept], ["BREAK_WORD"])
+            default = descendants(paras[styles[mapping["표배너"]].get("paraPrIDRef")], "breakSetting")
+            self.assertEqual([node.get("breakNonLatinWord") for node in default], ["BREAK_WORD"])
+            other = descendants(paras[styles[mapping["보고서 본문1"]].get("paraPrIDRef")], "breakSetting")
+            self.assertEqual(other, [])  # body text keeps the template's rule
 
     def test_duplicate_style_references_follow_survivor_before_id_reuse(self) -> None:
         root = ET.fromstring(HEADER_XML)

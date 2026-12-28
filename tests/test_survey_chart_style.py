@@ -184,3 +184,16 @@ def test_reviewed_export_rejects_duplicate_identity_without_opening_powerpoint(t
     data = json.loads(report.read_text(encoding='utf-8'))
     assert (data['exported_count'], data['rejected_count']) == (0, 2)
     assert all('중복' in item['reason'] for item in data['charts'])
+
+
+def test_labels_show_the_decimals_of_the_table(tmp_path):
+    package = {'sections': [{'table_key': key, 'title': key} for key in ('A', 'B')], 'charts': [
+        point('A', '직영', 15.31, 'C4', '개', display_value='15.31'), point('A', '위탁', 64.19, 'D4', '개', display_value='64.19'),
+        point('B', '직영', 2971, 'C9', '개', display_value='2,971'), point('B', '위탁', 12452, 'D9', '개', display_value='12,452'),
+    ]}
+    source = tmp_path / 'report_package.json'
+    source.write_text(json.dumps(package), encoding='utf-8')
+    a, b = [shape.chart for shape in shapes(write_document(
+        source, tmp_path / 'review.pptx', 'chart_review', chart_style_path=create_chart_style(tmp_path / 'style.pptx')))]
+    assert a.plots[0].data_labels.number_format == '0.00'
+    assert b.plots[0].data_labels.number_format == '0'

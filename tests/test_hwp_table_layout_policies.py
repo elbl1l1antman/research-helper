@@ -266,3 +266,9 @@ def test_col_count_is_validated():
 def keyed_table(table):
     table["table_key"] = "K"
     return table
+
+
+def test_automatic_split_shares_columns_evenly():
+    # 11 value columns: the first fragment could hold 9, which would leave 2 stray ones in the second.
+    parts = plan_table_parts(wide_table(12), 40000, 9)
+    assert [part["source_columns"] for part in parts] == [[1, 2, 3, 4, 5, 6, 7], [1, 8, 9, 10, 11, 12]]
